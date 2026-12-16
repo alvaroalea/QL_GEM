@@ -1,0 +1,10 @@
+# GEM with 4MB: RAM disk C:, big VDI buffers, Desktop
+ramtop 4096
+tcrom TCROM
+disk 0 build/gem_boot.img
+reset
+run 5000
+key 57 0
+wait Starting C: 60000
+run 40000
+gemcheck

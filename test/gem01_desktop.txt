@@ -1,0 +1,43 @@
+# GEM, full boot (Minerva + Trump Card ROM, flp1_boot), RAMTOP 1008K:
+# Desktop up, RAM disk window opened with the QIMI mouse, COMMAND.PRG
+# started from it (TOS program on the BIOS console), DIR of C: and B: (FAT
+# floppy through the Trump Card WD1770), back to the Desktop
+ramtop 1008
+tcrom TCROM
+disk 0 build/gem_boot.img
+disk 1 test/fat.img
+reset
+run 5000
+key 57 0
+run 40000
+mouse -220 3
+run 300
+button L 1
+run 60
+button L 0
+run 80
+button L 1
+run 60
+button L 0
+run 4000
+mouse 439 70
+run 300
+button L 1
+run 60
+button L 0
+run 80
+button L 1
+run 60
+button L 0
+run 6000
+type \n
+wait Command v0.38 6000
+type DIR\n
+wait Done. 4000
+expect DESKLO.ICN
+type DIR B:\n
+wait README.TXT 8000
+expect HELLO.APP
+type EXIT\n
+run 6000
+gemcheck

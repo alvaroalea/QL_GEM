@@ -1,0 +1,11 @@
+# GEM with 640K (no room for the RAM disk): GEM.PRG from B: (gem_sys.img)
+ramtop 640
+tcrom TCROM
+disk 0 build/gem_boot.img
+disk 1 build/gem_sys.img ro
+reset
+run 5000
+key 57 0
+wait Starting B: 60000
+run 40000
+gemcheck

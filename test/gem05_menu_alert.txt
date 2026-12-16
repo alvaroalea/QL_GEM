@@ -1,0 +1,42 @@
+# GEM: a menu over the desktop icons is put back exactly (vro_cpyfm with
+# the AES's own memory forms); the QDOS boot disk in A: is not FAT: the
+# AES alert from etv_critic, cancelled, and the desktop is back
+ramtop 1008
+tcrom TCROM
+disk 0 build/gem_boot.img
+reset
+run 5000
+key 57 0
+run 45000
+snap
+mouse -236 125
+run 600
+mouse 150 -100
+run 600
+button L 1
+run 100
+button L 0
+run 1000
+expectsame 0 12 160 60
+snap
+mouse -135 73
+run 400
+button L 1
+run 60
+button L 0
+run 80
+button L 1
+run 60
+button L 0
+run 5000
+expectchanged 190 100 440 170
+mouse 357 -88
+run 500
+button L 1
+run 100
+button L 0
+run 3000
+mouse 100 -100
+run 300
+expectsame 190 100 440 170
+gemcheck

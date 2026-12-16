@@ -1,0 +1,13 @@
+# Build output (contains a font extracted from the QL ROM)
+build/
+# Emulator build products
+emu/qlemu
+emu/musashi/m68kmake
+emu/musashi/m68kops.c
+emu/musashi/m68kops.h
+# Test products
+test/*.img
+test/*.log
+test/.script
+__pycache__/
+*.pyc
