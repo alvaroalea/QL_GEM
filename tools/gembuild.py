@@ -14,6 +14,8 @@ Memory: $28000-$3FFFF BIOS buffers (QL RAM), $40000-IMG TPA,
         IMG: RAM disk | GEMDOS kernel | BIOS+VDI | variables .. $FFFFF
 """
 import argparse
+import shutil
+import struct
 import reloc
 import os
 import subprocess
@@ -119,18 +121,134 @@ def main():
         '~/kicad/QL_Ordago/ref/Minerva_1.98a1.bin'))
     ap.add_argument('--free', type=int, default=64,
                     help='free kilobytes on the RAM disk')
+    ap.add_argument('--extra', action='append', default=[],
+                    help='directory of extra files for the disks (programs\n                    to try); default: apps/ if it exists')
+    ap.add_argument('--extra-ram', action='store_true',
+                    help='extra files also on the RAM disk (by default only\n                    on gem_sys.img, B:)')
+    ap.add_argument('--lang', default='en', choices=('es', 'en'),
+                    help='language of FONDO.APP (default: en)')
+    ap.add_argument('--shell', help='program to run instead of DESKTOP.APP (tests); '
+                    '"fondo": the FONDO.APP just built')
+    ap.add_argument('--no-extra', action='store_true',
+                    help='ignore apps/ (the tests)')
+    ap.add_argument('--build', help='output directory (default: build)')
+    ap.add_argument('--gemprg', help='program to run instead of GEM.PRG '
+                    '(tests)')
     a = ap.parse_args()
+    if not a.extra and not a.no_extra and os.path.isdir(
+            os.path.join(ROOT, 'apps')):
+        a.extra = [os.path.join(ROOT, 'apps')]
+    global BUILD
+    if a.build:
+        BUILD = os.path.abspath(a.build)
     os.makedirs(BUILD, exist_ok=True)
     rf = font_from_rom(a.rom)
     open(os.path.join(BUILD, 'font.bin'), 'wb').write(rf)
     sysfont(rf, os.path.join(BUILD, 'sysfont.bin'))
 
+    # sample fonts and ASSIGN.SYS for vst_load_fonts
+    fdir = os.path.join(BUILD, 'fonts')
+    run([sys.executable, os.path.join(HERE, 'mkfnt.py'), fdir])
+    gfonts = sorted(f for f in os.listdir(os.path.join(ROOT, 'gemport',
+                                                       'fonts'))
+                    if f.endswith('.FNT'))
+    names = gfonts + ['BIG6.FNT', 'PROP.FNT']
+    with open(os.path.join(fdir, 'ASSIGN.SYS'), 'w', newline='') as f:
+        f.write('; fonts for vst_load_fonts (GEMPORT Helvetica + samples)\r\n'
+                + ''.join(n + '\r\n' for n in names))
+    fontfiles = [os.path.join(ROOT, 'gemport', 'fonts', n) + '=' + n
+                 for n in gfonts]
+    fontfiles += [os.path.join(fdir, n) + '=' + n
+                  for n in ('ASSIGN.SYS', 'BIG6.FNT', 'PROP.FNT')]
+    # the Desktop's icons: GEMPORT's plus the ones of our programs
+    icn = os.path.join(BUILD, 'DESKLO.ICN')
+    run([sys.executable, os.path.join(HERE, 'mkicons.py'), icn])
+
+    # WALLPAPR.DAT: the wallpaper that FONDO.APP saves (gemvdi_wall.s), here the
+    # green bricks (the preset "Ladrillo verde"), as if it had been chosen and saved
+    wall = os.path.join(BUILD, 'WALLPAPR.DAT')
+    open(wall, 'wb').write(struct.pack('>8H', 0xFCFF, 0xFCFF, 0xFCFF, 0,
+                                       0xFFCF, 0xFFCF, 0xFFCF, 0))
+    fontfiles.append(wall + '=WALLPAPR.DAT')
+
+    # FONDO.APP: wallpaper editor (gemsrc/apps/fondo.s)
+    run([sys.executable, os.path.join(HERE, 'mkfondo.py'), a.lang,
+         os.path.join(BUILD, 'fondo_tree.inc')])
+    common.vasm(os.path.join(GSRC, 'apps', 'fondo.s'),
+                os.path.join(BUILD, 'fondo.bin'), {}, None, incs=[BUILD])
+    run([sys.executable, os.path.join(HERE, 'mkprg.py'),
+         os.path.join(BUILD, 'fondo.bin'), os.path.join(BUILD, 'FONDO.APP')])
+    fondo = os.path.join(BUILD, 'FONDO.APP') + '=FONDO.APP'
+    fontfiles.append(fondo)
+
+    # the QMac games on GEM (gemsrc/qmgem, tools/mkgame.py): gem_sys.img only
+    gamefiles = []
+    if shutil.which('qcc'):
+        for g, nm in (('qmines', 'MINES.APP'), ('qsol', 'KLONDIKE.APP'),
+                      ('qfree', 'FREECELL.APP'), ('notepad', 'NOTEPAD.APP')):
+            # (built once per language: build/games/<lang>/, again only if
+            # the sources or the tools are newer)
+            gdir = os.path.join(ROOT, 'build', 'games', a.lang)
+            os.makedirs(gdir, exist_ok=True)
+            out = os.path.join(gdir, nm)
+            deps = [os.path.join(ROOT, 'gemsrc', 'qmgem', f)
+                    for f in os.listdir(os.path.join(ROOT, 'gemsrc', 'qmgem'))]
+            deps += [os.path.join(HERE, 'mkgame.py'),
+                     os.path.join(HERE, 'c68asm.py')]
+            if (not os.path.exists(out) or
+                    os.path.getmtime(out) < max(os.path.getmtime(d)
+                                                for d in deps)):
+                run([sys.executable, os.path.join(HERE, 'mkgame.py'), g, out,
+                     a.lang])
+            (fontfiles if g == 'notepad' else gamefiles).append(
+                out + '=' + nm)
+    else:
+        print('no qcc (xtc68): the games are not built')
+
+    def shell_path(nm):                    # for --shell: what was just built
+        for d in (BUILD, os.path.join(ROOT, 'build', 'games', a.lang)):
+            if os.path.exists(os.path.join(d, nm)):
+                return os.path.join(d, nm)
+        raise SystemExit(nm + ' not built')
+
+    # programs of the kit (tools/getkit.py): the small ones on the RAM disk,
+    # all of them (and the licence) on gem_sys.img
+    adir = os.path.join(ROOT, 'gemport', 'apps')
+    allapps = [os.path.join(adir, n) + '=' + n
+               for n in sorted(os.listdir(adir))] if os.path.isdir(adir) else []
+    ramapps = [f for f in allapps if f.split('=')[1] in ('DATE.PRG',
+                                                          'TIME.PRG')]
+    sysapps = allapps + [os.path.join(ROOT, 'gemport', 'LICENSE.TXT')
+                         + '=LICENSE.TXT']
+    # extra files (programs to try...): replace the ones of the same name
+    extra = []
+    for d in a.extra:
+        for n in sorted(os.listdir(d)):
+            if os.path.isfile(os.path.join(d, n)):
+                extra.append((os.path.join(d, n), n.upper()))
+    enames = {n for _, n in extra}
+    fontfiles = [f for f in fontfiles if f.split('=')[1] not in enames]
+    extrafiles = [p + '=' + n for p, n in extra]
+
     # 1. RAM disk
     ram = os.path.join(BUILD, 'ramdisk.img')
     files = [os.path.join(GFILES, f) + '=' + f for f in RAMFILES]
+    if a.gemprg:
+        files = [f for f in files if not f.endswith('=GEM.PRG')]
+        files.append(a.gemprg + '=GEM.PRG')
+    if a.shell:
+        files = [f for f in files if not f.endswith('=DESKTOP.APP')]
+        shells = {'fondo': 'FONDO.APP', 'mines': 'MINES.APP',
+                  'klondike': 'KLONDIKE.APP', 'freecell': 'FREECELL.APP',
+                  'notepad': 'NOTEPAD.APP'}
+        files.append((shell_path(shells[a.shell]) if a.shell in shells
+                      else a.shell) + '=DESKTOP.APP')
+    files += fontfiles + ramapps
+    if a.extra_ram:
+        files += extrafiles
     files.append(os.path.join(GSRC, 'DESKTOP.INF') + '=DESKTOP.INF')
     # 256 lines = "low resolution" for the Desktop: same 32x32 icons
-    files.append(os.path.join(GFILES, 'DESKHI.ICN') + '=DESKLO.ICN')
+    files.append(icn + '=DESKLO.ICN')
     run([sys.executable, os.path.join(HERE, 'fatimg.py'), 'new', ram,
          '--free', str(a.free)] + files)
     ramdisk = open(ram, 'rb').read()
@@ -143,8 +261,19 @@ def main():
     open(inf_ab, 'wb').write(b'\r\n'.join(
         l for l in inf if not l.startswith(b'#M 00 02')))
     files = [os.path.join(GFILES, f) + '=' + f for f in RAMFILES]
+    if a.gemprg:
+        files = [f for f in files if not f.endswith('=GEM.PRG')]
+        files.append(a.gemprg + '=GEM.PRG')
+    if a.shell:
+        files = [f for f in files if not f.endswith('=DESKTOP.APP')]
+        shells = {'fondo': 'FONDO.APP', 'mines': 'MINES.APP',
+                  'klondike': 'KLONDIKE.APP', 'freecell': 'FREECELL.APP',
+                  'notepad': 'NOTEPAD.APP'}
+        files.append((shell_path(shells[a.shell]) if a.shell in shells
+                      else a.shell) + '=DESKTOP.APP')
+    files += fontfiles + sysapps + gamefiles + extrafiles
     files.append(inf_ab + '=DESKTOP.INF')
-    files.append(os.path.join(GFILES, 'DESKHI.ICN') + '=DESKLO.ICN')
+    files.append(icn + '=DESKLO.ICN')
     run([sys.executable, os.path.join(HERE, 'fatimg.py'), 'new', sysimg]
         + files)
 

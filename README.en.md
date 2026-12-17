@@ -22,6 +22,14 @@ loader and basic BIOS, copied into `src/`).
   and `gem_rd` (the RAM disk image). With it in FLP1_ the QL boots GEM: `boot`
   does `LBYTES flp1_gem_bin` and `CALL`, like the CP/M one, and the Desktop
   appears.
+- `build/gem_dev.img` and `build/gem_dev2.img`: Digital Research's C
+  development system for the 68000 (preprocessor, compiler, assembler,
+  linker, C and GEM libraries, SID debugger...), from the GEMPORT kit. With
+  disk 1 in B: you compile and link from COMMAND.PRG (see its `README.TXT`);
+  HELLO.C has been checked to give a HELLO.APP of the same 8883 bytes as the
+  kit's.
+- `build/gem_extra.img`: KERMIT, MINCE and MCONFIG (only if `kit/extra/`
+  exists: see Licences).
 - `build/gem_sys.img`: FAT floppy with the complete GEM, for FLP2_ when
   there is not enough memory for the RAM disk.
 
@@ -30,8 +38,8 @@ Memory: the system (59K) is relocated to the top of RAM, like CP/M.
 | Total RAM | What happens |
 |---|---|
 | under ≈436K | back to BASIC with *out of memory* |
-| ≈436K-792K | no RAM disk: GEM.PRG is loaded from B: (`gem_sys.img`) or A: |
-| ≈793K or more | the loader reads `gem_rd` with QDOS and mounts RAM disk C: |
+| ≈436K-878K | no RAM disk: GEM.PRG is loaded from B: (`gem_sys.img`) or A: |
+| ≈879K or more | the loader reads `gem_rd` with QDOS and mounts RAM disk C: |
 | 4MB | tested: RAM disk, 3448K TPA and large VDI buffers |
 
 **GEM does not fit in 384K.** GEM.PRG takes 77K and DESKTOP.APP 90K (40K of
@@ -88,7 +96,8 @@ $1BFBE, external interrupt of the ZX8302). Each mouse step is one pixel.
   ROM (Minerva 1.98 by default), which is not included.
 
 ```
-make          # build/gem_bin, build/gem_boot.img, build/gem_sys.img
+make          # build/gem_bin and the disks (gem_boot, gem_sys, gem_dev...)
+make dist     # the disks in dist/
 make test     # test suite in the emulator
 ```
 
@@ -108,18 +117,167 @@ RAM and WD1770, the OS card and the QIMI mouse. `test/run_tests.sh` checks:
 - Memory sizes: GEM with 384K (back to BASIC), 640K (from B:) and 4MB (RAM
   disk). The emulator's `ramtop K` command sets the RAM.
 
+- Games (`test/gem11_mines.txt`, `gem12_klondike`, `gem13_freecell`): each
+  takes the place of the desktop and screen CRCs are compared (the deal comes
+  from the 50 Hz clock, deterministic in the emulator).
+- Desktop pattern (`test/gem09_fondo.txt`, `test/gem10_fondo_boot.txt`):
+  `FONDO.APP` takes the place of the desktop, a pattern is chosen, Apply sets
+  it (screen CRC) and saves `WALLPAPR.DAT`; the second one boots with the
+  saved disk and the pattern is there from the start (gem10 depends on gem09).
+- C tools (`test/gem08_devtools.txt`): from COMMAND.PRG it compiles and
+  runs a console program and compiles HELLO.C to a HELLO.APP of 8883 bytes.
+- Fonts (`test/gem06_fonts.txt`, `test/gem07_fonts_nopool.txt`): the program
+  `test/fonttest.s` takes the place of GEM.PRG, loads the fonts of
+  `ASSIGN.SYS`, and checks names, proportional widths, effects (screen CRC)
+  and that with 512K none is loaded. `test/mkfonttest.sh DIR` builds that
+  system; `emu/qlemu` has `crc`/`expectcrc X1 Y1 X2 Y2 [HEX]`.
+
 Debug commands: `bpt ADDR`, `dump ADDR LEN`, `gemdos ENTRY RTE` and
 `vdilog gsx_vdi`.
+
+## Fonts
+
+The VDI has two built-in fonts (6×10 and 6×6, face 1) and can load more GEM
+fonts (`.FNT`, the GEM/Atari format: 88-byte header, offset table and bitmap
+form; 68000 byte order):
+
+- `vst_load_fonts` (119) reads `ASSIGN.SYS` from the root of the boot drive
+  (where GEM.PRG was loaded from) and loads the fonts it names; it returns how
+  many. `vst_unload_fonts` (120) drops them all.
+- `ASSIGN.SYS` format (simplified, not the full GDOS one): `;` comment,
+  `path = C:\FONTS\` (default: root of the boot drive), one file name per line
+  (a leading word `font` is ignored); lines starting with a digit (GDOS
+  device drivers) are ignored.
+- The fonts go to a **64K pool** taken from the end of the TPA at start, only
+  if at least 200K of TPA are left (about 607K of RAM or more); with less RAM
+  nothing is loaded and `vst_load_fonts` returns 0. 16 fonts fit.
+- `vst_font`, `vst_point`, `vst_height` choose by face (id) and size;
+  `vqt_name`, `vqt_fontinfo`, `vqt_width` and `vqt_extent` report on the
+  current font; widths are per character (proportional fonts); bold, light,
+  italic and underline work with any font.
+- Limits: fonts in 8086 byte order are rejected; the horizontal offset table
+  is ignored; characters wider than 16 pixels are clipped; there is no text
+  rotation (`vst_rotation` does nothing).
+- `tools/mkfnt.py` makes two sample fonts from the GEMPORT 6×6 one
+  (`BIG6.FNT`, 12×12, and `PROP.FNT`, proportional), which `make` puts with an
+  `ASSIGN.SYS` on the RAM disk and on `gem_sys.img`.
+
+## Desktop pattern
+
+`FONDO.APP` (`gemsrc/apps/fondo.s`, on the GEM disks and on the RAM disk) is
+the GEM version of QMac's "Desktop Pattern" (`qback.c` of QL_Mac, same author,
+GPL3): an 8×8 pixel, 4 colour pattern edited on a grid (click or drag), 20
+preset patterns in a list, a palette, a preview and Apply. The language is
+chosen at build time: `make QLANG=es` (default `en`).
+
+The AES paints the desktop with `vr_recfl`, fill style 4 and colour 4 (the
+grey of the desktop tree of `GEM.RSC`). When a wallpaper is set the VDI uses
+the tile for that fill, and only for that one (`gemsrc/gemvdi_wall.s`).
+Private escapes of this VDI (`v_escape`, sub function in `contrl[5]`; a tile is
+8 words in `intin`, one per row, 2 bits per pixel with the GEM colour index,
+the first pixel in bits 15-14): 1000 sets the wallpaper, 1001 removes it, 1002
+asks if there is one, 1003 fills a rectangle with the tile of `intin`
+(preview) and 1004 gives the letter of the boot drive.
+
+Without `WALLPAPR.DAT` the desktop is the usual checkerboard. The distribution's
+disks carry a `WALLPAPR.DAT` with **green bricks**, as if `FONDO.APP` had been
+opened, "Green bricks" chosen and saved (with the RAM disk what is chosen is lost
+at every start; `tools/gembuild.py` makes it and puts it on the RAM disk and on
+`gem_sys.img`; deleting it brings back the checkerboard). `FONDO.APP` starts on
+the wallpaper there is (escape 1002) and marks the preset if it is one.
+
+Apply saves the tile in `WALLPAPR.DAT` (16 bytes) in the root of the boot
+drive, and the VDI reads it at start. With the RAM disk as boot drive that is
+lost at power-off: to keep it, put it on the RAM disk when building it
+(`apps/WALLPAPR.DAT` and `--extra-ram`), or boot from a FAT disk.
+
+## QMac games
+
+`gem_sys.img` has `MINES.APP` (Minesweeper), `KLONDIKE.APP` and `FREECELL.APP`,
+all three from QMac (`src/apps/` of QL_Mac, same author, GPL3), with hardly any
+change to the source (`gemsrc/qmgem/`; the accents were taken out of the texts:
+the system font has none). Instead of rewriting them, `gemsrc/qmgem/qm_gem.c`
+implements on the AES and the VDI the part of QMac's API that they use: window
+(`wind_*`), menu bar (Desk with "About" and the game's menu, with its ^N ^Q ^Z
+shortcuts), QMac's colours, text, bitmaps (`vrt_cpyfm`), labels, buttons and
+check boxes, events with `evnt_multi`, alerts and a text box (`form_do`). The
+1/50 s clock is BIOS function 12 (private).
+
+They are built with QMac's C compiler (`c68`, xtc68: `qcc` must be in the PATH;
+if it is not, `make` skips the games): `tools/mkgame.py` compiles to assembler,
+`tools/c68asm.py` turns that into vasm syntax (`qm_rt.s`: start-up, 32 bit
+arithmetic, AES/VDI traps and string functions), assembles it at three
+addresses to find the relocations and writes a GEMDOS program. Language with
+`make QLANG=es` (default `en`).
+
+### Notepad (`NOTEPAD.APP`)
+
+QMac's Notepad (`qedit.c`) as a real GEM program (`gemsrc/qmgem/notepad.c`, on
+the same, extended `qm_gem.c` layer): an AES window with **scroll bars**
+(arrows, sliders), a sizer and a full box; **File** (New, Open, Save, Save as,
+Quit) and **Edit** (Cut, Copy, Paste, Select all, Find, Find next) menus with
+the shortcuts ^N ^O ^S ^Q ^X ^C ^V ^A ^F ^G; selection with the mouse and with
+Shift+cursors; the clipboard through the AES scrap folder (`scrp_read`,
+`SCRAP.TXT`); a warning for unsaved changes (`form_alert`); documents up to 60 KB
+in a gap buffer, with CRLF or LF (the file's is kept). The Desktop associates it
+with **`*.TXT`** (`#G 0F 28   NOTEPAD.APP@ *.TXT@` in `DESKTOP.INF`, with its icon
+and a text document one): a double click on a `.TXT` opens it with the file (the
+name comes in the command line, which the program's start-up passes to `main`).
+It is on the RAM disk and on `gem_sys.img`. The file selector is the AES's (`fsel_input`, the "ITEM SELECTOR"). Note:
+GEMDOS lends a program all the memory and the AES does a `Malloc` for that
+dialog, so if the program does not give it back `fsel_input` returns without
+showing anything; the start-up of the programs made with `qm_rt.s` does an
+`Mshrink` to their size (DRI's do it in their `APSTART`). No proportional
+fonts, no word wrap, no printing.
+
+### The games as GEM programs
+
+The labels, buttons and check box of the games are **AES objects** (one tree on
+the content of the window: `G_BOXTEXT` and `G_BUTTON`, drawn with `objc_draw`;
+the button is highlighted with `objc_change` while pressed and acts only if
+released inside). Redrawing follows the window manager's rectangle list
+(`WF_FIRSTXYWH`), Return and Esc press the default and the cancel button, and
+the mouse is read with `graf_mkstate` every 20 ms (with `evnt_button` the clicks
+that arrive while the program is drawing are lost). This AES has no
+`form_button`.
+
+### Icons, menus and redrawing of the games
+
+The four programs have an icon on the Desktop (`tools/mkicons.py` makes
+`DESKLO.ICN`; the art comes from QMac's icons, in `gemsrc/icons/`). The Desktop
+has a fixed number of icons (48) and a fixed size file, so the art goes over
+the bitmaps of four program icons not used here (OUTPUT.APP's and PAINT.APP's
+and two of "Install Application"), and `DESKTOP.INF` assigns them by number.
+The "About" boxes say "for GEM". The list of patterns of `FONDO.APP` has a
+scroll bar like a window's (arrows with the font's characters, dotted track and
+a draggable slider; in GEM a window's scroll bar is part of the AES window and
+there is no equivalent object for dialogs, so it is built with objects). The
+games redraw only what changes: the pending areas are a list of rectangles that
+merge when they touch (moving a card from one column to another redraws those
+two, not the ones between) and every drawing primitive outside the area is
+dropped before calling the VDI.
 
 ## Pending / risks on real hardware
 
 - **Not tested on a real QL.**
 - Tested in `qlemu` and booted in sQLux with Trump Card, QICT card and QIMI
   emulated; the mouse still needs to be tried by hand in sQLux and on real
-  hardware. There are no desk accessories (DESK*.ACC) and no GDOS; fonts
-  cannot be loaded (`vst_load_fonts` returns 0).
+  hardware. There are no desk accessories (DESK*.ACC) and no GDOS (only the
+  font loading, see above).
+- `.FNT` fonts have only been tried with the ones from `tools/mkfnt.py`, not
+  with real GDOS fonts.
 
 ## Licences
+
+**The disks are not freely redistributable as they are:** `gem_boot.img` (and
+`build/gem_bin`) carry the 6×10 font taken from the QL ROM, which is not this
+project's. The development disks and `gem_sys.img` come from the GEMPORT kit
+(GPL v2; `tools/getkit.py` extracts them to `gemport/dev` and `gemport/apps`).
+`gem_extra.img` has KERMIT (Columbia University: "contact Columbia University
+for information about redistribution restrictions") and MINCE (Mark of the
+Unicorn): they are not in the repository (`kit/` is in `.gitignore`) and those
+two files should not be redistributed without checking.
+
 
 GEMDOS, the AES, the Desktop and the VDI patterns and 6×6 font are from
 GEMPORT, released by Caldera under GPL v2 (see `gemport/LICENSE.TXT`).

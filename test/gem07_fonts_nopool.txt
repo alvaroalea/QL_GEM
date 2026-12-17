@@ -1,0 +1,12 @@
+# the same program with 512K (GEM from B:): not enough RAM for the font pool,
+# vst_load_fonts loads nothing and the rest keeps working with the system font
+ramtop 512
+tcrom TCROM
+disk 0 FTDIR/gem_boot.img
+disk 1 FTDIR/gem_sys.img ro
+reset
+run 5000
+key 57 0
+wait DONE 90000
+expect LOADED=0
+expect AFTER UNLOAD ID=1

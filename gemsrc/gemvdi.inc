@@ -62,3 +62,21 @@ bfg             rs.b    1
 bbg             rs.b    1
 ff_mode         rs.b    1
                 rs.b    1
+font_n          rs.w    1               ; entries of fonttab in use
+font_nload      rs.w    1               ; .FNT fonts loaded
+font_tried      rs.w    1               ; ASSIGN.SYS already read
+vc_sh           rs.w    1               ; vdi_char: bit shift, form stride,
+vc_str          rs.w    1               ; glyph width mask
+vc_mask         rs.l    1
+wall_on        rs.w    1               ; wallpaper set (gemvdi_wall.s)
+wall_rows       rs.w    8
+wall_tmp        rs.w    8
+wall_file       rs.b    16
+font_pool_p     rs.l    1               ; memory for the loaded fonts
+font_pool_len   rs.l    1               ; (0: none)
+font_pool_use   rs.l    1
+skew_tab        rs.b    64              ; italic: x offset of each cell row
+fnt_prefix      rs.b    64              ; ASSIGN.SYS path=
+fnt_tok         rs.b    48
+fnt_path        rs.b    96
+fonttab         rs.b    NFONT*FT_SIZE

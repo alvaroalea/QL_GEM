@@ -11,3 +11,5 @@ test/*.log
 test/.script
 __pycache__/
 *.pyc
+/apps/
+kit/

@@ -1,0 +1,11 @@
+GEM FOR THE SINCLAIR QL - EXTRA DISK
+====================================
+KERMIT (file transfer), MINCE (text editor, MNCE.SWP is its swap file) and
+MCONFIG, from the GEMPORT kit of Digital Research.
+
+NOT FREE TO REDISTRIBUTE WITHOUT CHECKING: KERMIT is used with permission of
+Columbia University ("contact Columbia University for information about
+redistribution restrictions") and MINCE is Mark of the Unicorn's. This disk
+is only for your own use.
+
+None of them has been tried on this system.

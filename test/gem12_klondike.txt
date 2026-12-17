@@ -1,0 +1,16 @@
+# the QMac Klondike on GEM: the deal, and a click on the stock turns a card
+ramtop 4096
+tcrom TCROM
+disk 0 KLONDIKEDIR/gem_boot.img
+reset
+run 5000
+key 57 0
+run 80000
+expectcrc 70 30 410 250 080F149D
+mouse -156 71
+run 300
+button L 1
+run 200
+button L 0
+run 6000
+expectcrc 70 30 410 250 BB9C4AEB

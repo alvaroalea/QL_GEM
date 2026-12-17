@@ -28,6 +28,8 @@ FF_DONE_SIZE    equ     (VXMAX+1)*(VYMAX+1)/8
 FF_STACK_SIZE   equ     8192
 TRN_BIG         equ     8192
 VBIG_SIZE       equ     FF_DONE_SIZE+FF_STACK_SIZE+TRN_BIG
+FONT_POOL       equ     64*1024         ; loaded .FNT fonts (vst_load_fonts)
+MIN_TPA_FONTS   equ     200*1024        ; the pool only if this much stays
 FDRIVES         equ     2               ; GEMDOS A: B:
 RAMDRV          equ     2               ; C:
 E_OK            equ     0
@@ -55,6 +57,7 @@ gem_start:                              ; d6 = end of the TPA (from the
         bsr     hw_init
         bsr     con_init
         bsr     mouse_init              ; VDI mouse vectors (used by the IRQ)
+        bsr     font_init               ; VDI font table
         st      kb_gem
         lea     msg_banner(pc),a0
         bsr     puts
@@ -146,7 +149,14 @@ mem_init:
         move.l  a0,ff_stack_end_p
         move.l  a0,trn_p
         move.l  #TRN_BIG,trn_max
-        move.l  #EXP_RAM,d0
+        move.l  d6,d1                   ; the pool for fonts if the TPA
+        sub.l   #EXP_RAM+FONT_POOL,d1   ; stays big enough
+        cmp.l   #MIN_TPA_FONTS,d1
+        blo.s   .nopool
+        sub.l   #FONT_POOL,d6
+        move.l  d6,font_pool_p
+        move.l  #FONT_POOL,font_pool_len
+.nopool move.l  #EXP_RAM,d0
         bra.s   .set
 .small  move.l  #trnbuf,trn_p
         move.l  #TRN_MAX,trn_max
@@ -356,9 +366,14 @@ bios_trap13:
 btab:   dc.w    b_getmpb-btab,b_bconstat-btab,b_bconin-btab,b_bconout-btab
         dc.w    b_rwabs-btab,b_setexc-btab,b_tickcal-btab,b_getbpb-btab
         dc.w    b_bcostat-btab,b_mediach-btab,b_drvmap-btab,b_kbshift-btab
-        dc.w    b_err-btab,b_err-btab,b_err-btab,b_err-btab,b_chsvec-btab
+        dc.w    b_gettick-btab,b_err-btab,b_err-btab,b_err-btab,b_chsvec-btab
 
 b_err:  moveq   #E_ERROR,d0
+        rts
+
+; 12: gettick() -> the 50 Hz counter (private: the games' qm_ticks)
+b_gettick:
+        move.l  ticks,d0
         rts
 
 ; 0: getmpb(MPB *p): one memory descriptor for the TPA

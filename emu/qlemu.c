@@ -456,6 +456,24 @@ static unsigned bps[16];
 static int nbps, bphits, bptrace;
 static void trace(void);
 static unsigned gdlog_pc = 1, gdret_pc = 1, vdilog_pc = 1;
+static int aeslog_on, aestrace_n;
+static void aes_log(void)
+{
+    unsigned pb = m68k_get_reg(NULL, M68K_REG_D1);
+    unsigned c = m68k_read_memory_32(pb), g = m68k_read_memory_32(pb + 4), ii = m68k_read_memory_32(pb + 8);
+    unsigned ad = m68k_read_memory_32(pb + 16);
+    int op = m68k_read_memory_16(c);
+    printf("AES %d (%d,%d,%d,%d) in:", op, m68k_read_memory_16(c + 2), m68k_read_memory_16(c + 4),
+           m68k_read_memory_16(c + 6), m68k_read_memory_16(c + 8));
+    for (int i = 0; i < m68k_read_memory_16(c + 2) && i < 8; i++) printf(" %d", (short)m68k_read_memory_16(ii + 2 * i));
+    for (int k = 0; k < m68k_read_memory_16(c + 6) && k < 2; k++) {
+        unsigned a = m68k_read_memory_32(ad + 4 * k);
+        printf(" ad%d=%06X", k, a);
+        if (op == 90 || op == 52) { printf("["); for (int j = 0; j < 40 && rd8(a + j); j++) putchar(rd8(a + j)); printf("]"); }
+    }
+    printf("\n");
+    if (op == 90) aestrace_n = 40000;
+}
 static void vdi_log(void)
 {
     unsigned pb = m68k_get_reg(NULL, M68K_REG_D1);
@@ -463,7 +481,7 @@ static void vdi_log(void)
     unsigned pi = m68k_read_memory_32(pb + 8);
     int op = m68k_read_memory_16(c), np = m68k_read_memory_16(c + 2);
     int ni = m68k_read_memory_16(c + 6), sub = m68k_read_memory_16(c + 10);
-    printf("VDI %3d h%d sub%d pts%d:", op, m68k_read_memory_16(c + 12), sub, np);
+    printf("VDI[pb=%06X c=%06X a7=%06X] %3d h%d sub%d pts%d:", pb, c, m68k_get_reg(NULL, M68K_REG_A7), op, m68k_read_memory_16(c + 12), sub, np);
     for (int i = 0; i < np * 2 && i < 8; i++) printf(" %d", (short)m68k_read_memory_16(pi + 2 * i));
     if (op == 109 || op == 121 || op == 110)
         for (int k = 0; k < 2; k++) {
@@ -500,6 +518,8 @@ void emu_instr_hook(unsigned int pc)
 {
     if (pc == gdlog_pc) gemdos_log();
     if (pc == vdilog_pc) vdi_log();
+    if (aestrace_n > 0) { char b[100]; m68k_disassemble(b, pc, M68K_CPU_TYPE_68000); printf("T %06X %s\n", pc, b); aestrace_n--; }
+    if (aeslog_on && m68k_read_memory_16(pc) == 0x4E42 && (m68k_get_reg(NULL, M68K_REG_D0) & 0xFFFF) == 0xC8) aes_log();
     if (pc == gdret_pc) printf("  -> %08X\n", m68k_get_reg(NULL, M68K_REG_D0));
     pchist[pcpos++ & 255] = pc;
     for (int i = 0; i < nbps; i++)
@@ -745,7 +765,28 @@ int main(int argc, char **argv)
                 failed = 1;
             }
         }
+        else if (!strcmp(cmd, "crc") || !strcmp(cmd, "expectcrc")) {
+            /* crc X1 Y1 X2 Y2 [HEX]: CRC-32 of the pixels (both planes) of a
+               screen area; expectcrc fails if it is not HEX */
+            int x1, y1, x2, y2;
+            unsigned want = 0, crc = 0xFFFFFFFF;
+            sscanf(rest, "%d %d %d %d %x", &x1, &y1, &x2, &y2, &want);
+            for (int y = y1; y <= y2; y++)
+                for (int x = x1; x <= x2; x++) {
+                    int o = y * 128 + (x / 8) * 2, b = 0x80 >> (x % 8);
+                    int v = (!!(mem[0x20000 + o] & b)) | (!!(mem[0x20001 + o] & b)) << 1;
+                    crc ^= v;
+                    for (int k = 0; k < 8; k++) crc = crc >> 1 ^ (0xEDB88320 & -(crc & 1));
+                }
+            crc = ~crc;
+            printf("crc %08X\n", crc);
+            if (!strcmp(cmd, "expectcrc") && crc != want) {
+                printf("EXPECT FAILED: crc %08X, wanted %08X\n", crc, want);
+                failed = 1;
+            }
+        }
         else if (!strcmp(cmd, "vdilog")) vdilog_pc = strtoul(rest, 0, 0);
+        else if (!strcmp(cmd, "aeslog")) aeslog_on = atoi(rest);
         else if (!strcmp(cmd, "bpt")) { bptrace = 1; bps[nbps++] = strtoul(rest, 0, 0); }
         else if (!strcmp(cmd, "dump")) {    /* dump ADDR LEN */
             char *e;

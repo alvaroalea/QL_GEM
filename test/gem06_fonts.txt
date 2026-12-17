@@ -1,0 +1,23 @@
+# vst_load_fonts: test/fonttest.s runs instead of GEM.PRG (1008K, RAM disk C:).
+# ASSIGN.SYS on the boot drive names GEMPORT's Helvetica (IBMHSS*.FNT, made on
+# the 8086: swapped header, no missing character, up to 40 pixels wide),
+# BIG6.FNT (id 10, 12x12) and PROP.FNT (id 11, proportional); the VDI loads
+# them into its pool, they show up in vqt_name, vst_font/vst_point select
+# them, widths are per character, bold, italic, underline and light work,
+# and vst_unload_fonts drops them
+ramtop 1008
+tcrom TCROM
+disk 0 FTDIR/gem_boot.img
+reset
+run 5000
+key 57 0
+wait DONE 90000
+expect FACES0=1
+expect LOADED=6
+expect WIDTH i=2
+expect WIDTH W=6
+expect EXTENT=19
+expect EXTENT SWISS14=39
+expect AFTER UNLOAD ID=1
+expectcrc 0 90 299 159 DACD76F2
+expectcrc 0 160 299 249 897D7B04

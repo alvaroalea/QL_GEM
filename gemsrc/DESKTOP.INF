@@ -13,10 +13,13 @@
 #P 08 FF   *.PRG@ @ 
 #P 08 FF   *.BAT@ @ 
 #G 0C 1D   DRAW.APP@ *.GEM@ 
-#G 17 28   OUTPUT.APP@ *.OPT@ 
 #G 15 26   GEMSETUP.APP@ @ 
-#G 0D 1E   PAINT.APP@ @ 
 #G 16 27   HELLO.APP@ @ 
+#G 0D FF   FONDO.APP@ @ 
+#G 17 FF   MINES.APP@ @ 
+#G 0B FF   KLONDIKE.APP@ @ 
+#G 09 FF   FREECELL.APP@ @ 
+#G 0F 28   NOTEPAD.APP@ *.TXT@ 
 #G 0C 1D   DOODLE.APP@ @ 
 #P 08 19   CC.PRG@ @ 
 #P 08 19   ASM.PRG@ @ 
@@ -28,6 +31,5 @@
 #G 15 26   RCS.PRG@ @ 
 #G 15 26   SID.APP@ @ 
 #G 15 26   RCS.APP@ @ 
-#G 0D 1E   DOODLE.APP@ @ 
 
 

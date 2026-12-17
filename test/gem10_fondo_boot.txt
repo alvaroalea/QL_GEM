@@ -1,0 +1,11 @@
+# the disk saved by gem09 (with WALLPAPR.DAT): the VDI loads the tile at start
+# and the desktop is red bricks from the first moment
+ramtop 640
+tcrom TCROM
+disk 0 SHDIR/gem_boot.img
+disk 1 SHDIR/sys_saved.img
+reset
+run 5000
+key 57 0
+run 120000
+expectcrc 0 100 90 250 510742E9

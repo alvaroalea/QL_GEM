@@ -1,0 +1,46 @@
+# the DRI C tools on gem_dev.img (B:), run from COMMAND.PRG (which takes the
+# place of GEM.PRG): a console program (cp68, c068, c168, as68, lo68, relmod)
+# is compiled and run, and HELLO.C, the GEM example, gives the same 8883
+# bytes as the HELLO.APP of the kit (output to the RAM disk C:)
+ramtop 4096
+tcrom TCROM
+disk 0 CMDDIR/gem_boot.img
+disk 1 build/gem_dev.img
+reset
+run 5000
+key 57 0
+wait Command v0.38 90000
+type B:\n
+run 1000
+type cp68 test.c test.i\n
+run 8000
+type c068 test.i test.1 test.2 test.3 -f\n
+run 15000
+type c168 test.1 test.2 test.s\n
+run 15000
+type as68 -l -u -s b: test.s\n
+run 30000
+type lo68 -r -u_nofloat -o c:test.rel s.o test.o clib\n
+run 150000
+type relmod c:test.rel c:test.prg\n
+run 15000
+type c:test\n
+run 15000
+expect Compiled on GEM: 42
+type cp68 hello.c hello.i\n
+run 20000
+type c068 hello.i hello.1 hello.2 hello.3 -f\n
+run 60000
+type c168 hello.1 hello.2 hello.s\n
+run 60000
+type as68 -l -u -s b: hello.s\n
+run 90000
+type as68 -l -u -s b: cryslib.s\n
+run 40000
+type lo68 -r -o c:hello.rel cryslib.o apstart.o hello.o aesbind.a vdibind.a large.o gemdosif.o\n
+run 200000
+type relmod c:hello.rel c:hello.app\n
+run 30000
+type dir c:hello.app\n
+run 4000
+expect 8883

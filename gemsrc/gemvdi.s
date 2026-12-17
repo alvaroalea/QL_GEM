@@ -37,7 +37,7 @@ W_UDSTY         equ     14
 W_MTYPE         equ     16
 W_MCOL          equ     18
 W_MH            equ     20
-W_TFONT         equ     22              ; 0 = 6x6, 1 = 8x8
+W_TFONT         equ     22              ; index in fonttab
 W_TCOL          equ     24
 W_TEFF          equ     26
 W_THAL          equ     28
@@ -56,18 +56,33 @@ W_INMODE        equ     52              ; 4 words: locator valuator choice strin
 W_UDPAT         equ     60              ; 16 words
 WS_SIZE         equ     92
 
-; font descriptor
-FT_DATA         equ     0               ; .l glyphs, cell height bytes each
-FT_CW           equ     4               ; cell width
-FT_CH           equ     6               ; cell height
-FT_TOP          equ     8
-FT_ASC          equ     10
-FT_HALF         equ     12
-FT_DESC         equ     14
-FT_BOT          equ     16
-FT_W            equ     18              ; character width
-FT_PT           equ     20              ; point size
-FT_SIZE         equ     22
+; font descriptor (an entry of fonttab: the built-in 6x6 and 6x10 cell fonts,
+; then the fonts loaded from .FNT files by vst_load_fonts)
+FT_DATA         equ     0               ; .l cell font: glyphs, FT_CH bytes
+                                        ;     each; .FNT: the font form
+FT_OFF          equ     4               ; .l .FNT: offset table (0: cell font)
+FT_NAME         equ     8               ; .l name (32 bytes)
+FT_CW           equ     12              ; max cell width
+FT_CH           equ     14              ; cell height
+FT_TOP          equ     16
+FT_ASC          equ     18
+FT_HALF         equ     20
+FT_DESC         equ     22
+FT_BOT          equ     24
+FT_W            equ     26              ; max character width
+FT_PT           equ     28              ; point size
+FT_ID           equ     30              ; face id
+FT_FIRST        equ     32              ; first ADE
+FT_LAST         equ     34              ; last ADE
+FT_FW           equ     36              ; .FNT: bytes per line of the form
+FT_THICK        equ     38              ; pixels added by bold
+FT_ULSZ         equ     40              ; underline thickness
+FT_LIGHT        equ     42              ; light mask
+FT_SKEW         equ     44              ; italic mask
+FT_MISS         equ     46              ; the offset table has the extra
+                                        ; "missing character"
+FT_SIZE         equ     48
+NFONT           equ     18              ; 2 built-in + 16 loaded
 
 ; double the low byte of a word register: $00ab -> $abab (tmp destroyed)
 DBL     macro
@@ -185,7 +200,7 @@ optab2: dc.w    0,v_clsvwk-optab2,vq_extnd-optab2                 ; 100-102
         dc.w    vr_trnfm-optab2,vsc_form-optab2,vsf_udpat-optab2  ; 110-112
         dc.w    vsl_udsty-optab2,vr_recfl-optab2,vqin_mode-optab2 ; 113-115
         dc.w    vqt_extent-optab2,vqt_width-optab2,vex_timv-optab2 ; 116-118
-        dc.w    vst_load_fonts-optab2,v_nop-optab2                ; 119-120
+        dc.w    vst_load_fonts-optab2,vst_unload_fonts-optab2     ; 119-120
         dc.w    vrt_cpyfm-optab2,v_show_c-optab2,v_hide_c-optab2  ; 121-123
         dc.w    vq_mouse-optab2,vex_butv-optab2,vex_motv-optab2   ; 124-126
         dc.w    vex_curv-optab2,vq_key_s-optab2,vs_clip-optab2    ; 127-129
@@ -235,6 +250,7 @@ v_opnwk:
         dbra    d0,.r
         bsr     ws_init
         bsr     scr_clear
+        bsr     load_wall               ; WALLPAPR.DAT, if there is one
 .again  moveq   #1,d0
         move.l  v_contrl,a0
         move.w  d0,12(a0)
@@ -313,6 +329,9 @@ work_out:
         dbra    d0,.s
         moveq   #45,d0
         bsr     nint
+        bsr     nfaces                  ; faces: the system font + loaded
+        move.l  v_intout,a0
+        move.w  d0,10*2(a0)
         moveq   #6,d0
         bra     npts
 
@@ -386,6 +405,8 @@ penw:   dc.w    $FFFF,$00FF,$FF00,$0000
 ; =============================================================================
 v_escape:
         move.w  10(a1),d0
+        cmp.w   #1000,d0                ; private escapes (gemvdi_wall.s)
+        bhs     esc_wall
         cmp.w   #1,d0
         bne     .e2
         move.l  v_intout,a0             ; 1: rows, columns
@@ -522,12 +543,6 @@ vst_color:
         move.w  (a2),d0
         bsr     colidx
         move.w  d0,W_TCOL(a6)
-        bra     ret1
-vst_rotation:
-        moveq   #0,d0
-        bra     ret1
-vst_font:
-        moveq   #1,d0
         bra     ret1
 vst_effects:
         move.w  (a2),d0
@@ -1401,7 +1416,19 @@ fill_poly:
 ; vr_recfl: rectangle in ptsin, fill attributes, no outline
 vr_recfl:
         bsr     mouse_off_if
-        move.w  W_FCOL(a6),d0
+        tst.w   wall_on                 ; the desktop (pattern 4, colour 4)
+        beq     .std                    ; with a wallpaper set
+        cmp.w   #2,W_FINT(a6)
+        bne     .std
+        cmp.w   #4,W_FSTYLE(a6)
+        bne     .std
+        cmp.w   #4,W_FCOL(a6)
+        bne     .std
+        movem.w (a3),d0-d3
+        lea     wall_rows,a1
+        bsr     tile_fill
+        bra     mouse_on_if
+.std    move.w  W_FCOL(a6),d0
         bsr     set_draw
         bsr     set_fpat
         movem.w (a3),d0-d3
@@ -1453,6 +1480,8 @@ get_pen:
         rts
 
         include "gemvdi_text.s"
+        include "gemvdi_font.s"
+        include "gemvdi_wall.s"
         include "gemvdi_blit.s"
         include "gemvdi_mouse.s"
         include "gemvdi_gdp.s"
@@ -1474,7 +1503,7 @@ siz_tab:
         dc.w    1,0,15,0                ; line width min, max
         dc.w    5,5,64,64               ; marker min, max
 inq_tab:
-        dc.w    4,4,$0B,0,2,0,10,1,0,4  ; screen, bkgd colours, effects, ..
+        dc.w    4,4,$0F,0,2,0,10,1,0,4  ; screen, bkgd colours, effects, ..
         dc.w    2,1,0,0,MAXPTS,-1,2,0,0,0 ; planes 2, input, align, vertices
         dcb.w   25,0
 def_pen:

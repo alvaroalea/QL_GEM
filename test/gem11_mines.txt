@@ -1,0 +1,18 @@
+# the QMac Minesweeper on GEM (tools/mkgame.py: c68 -> vasm, over gemsrc/qmgem's
+# QMac API on AES/VDI) takes the place of the Desktop: window, menu bar, labels,
+# button and check box; a click on the middle of the board opens an area
+ramtop 4096
+tcrom TCROM
+disk 0 MINESDIR/gem_boot.img
+reset
+run 5000
+key 57 0
+run 80000
+expectcrc 118 70 300 240 AE57932A
+mouse -53 -24
+run 300
+button L 1
+run 200
+button L 0
+run 6000
+expectcrc 118 70 300 240 574E86F2

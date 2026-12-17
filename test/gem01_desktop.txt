@@ -1,6 +1,7 @@
 # GEM, full boot (Minerva + Trump Card ROM, flp1_boot), RAMTOP 1008K:
 # Desktop up, RAM disk window opened with the QIMI mouse, COMMAND.PRG
-# started from it (TOS program on the BIOS console), DIR of C: and B: (FAT
+# (the C: window is maximized with its full box: with the fonts and programs
+# of the disk COMMAND.PRG is on the third row) started from it (TOS program on the BIOS console), DIR of C: and B: (FAT
 # floppy through the Trump Card WD1770), back to the Desktop
 ramtop 1008
 tcrom TCROM
@@ -9,7 +10,7 @@ disk 1 test/fat.img
 reset
 run 5000
 key 57 0
-run 40000
+run 80000
 mouse -220 3
 run 300
 button L 1
@@ -19,8 +20,14 @@ run 80
 button L 1
 run 60
 button L 0
-run 4000
-mouse 439 70
+run 5000
+mouse 460 105
+run 300
+button L 1
+run 60
+button L 0
+run 6000
+mouse -317 -118
 run 300
 button L 1
 run 60
