@@ -123,6 +123,7 @@ def main():
         L.append('        dc.w    %d,%d,%d,%d' % (x, y, w, h))
     for k, v in strs.items():
         L.append('str_%s: dc.b "%s",0' % (k, v))
+    L.append('str_title: dc.b "%s",0' % t['title'])
     L.append('        even')
     for i, nm in enumerate(t['names']):
         L.append('nm%d: dc.b "%s",0' % (i, nm))

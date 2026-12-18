@@ -12,7 +12,13 @@ getkit.py - GEMPORT kit (Digital Research, GPL v2 by Caldera): downloads
                   redistribution restrictions" and MINCE is Mark of the
                   Unicorn's; only used for the third disk, if you have them
 
-usage: getkit.py [--extra]     (--extra: also kit/extra/)
+  kit/gem3src/    with --gemsrc: the C and 8086 sources of the AES and of the
+                  Desktop of GEM/3 (gemfull.zip, GPL v2, Caldera 1999). Only
+                  needed to regenerate the commented disassemblies of
+                  gemsrc/dri/ (tools/gemdri.py gen); the check does not
+                  need them
+
+usage: getkit.py [--extra] [--gemsrc]     (--extra: also kit/extra/)
 """
 import os
 import sys
@@ -22,6 +28,8 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KIT = os.path.join(ROOT, 'kit')
 URL = 'http://www.retroarchive.org/cpm/archive/unofficial/download/gemport.zip'
+GEMFULL_URL = 'http://www.retroarchive.org/cpm/archive/unofficial/download/gemfull.zip'
+GEM3 = 'GEM/MRS/GEM3X/'
 
 TOOLS = ['AR68.PRG', 'AS68.PRG', 'AS68INIT', 'AS68SYMB.DAT', 'C068.PRG',
          'C168.PRG', 'CLINK.BAT', 'CP68.PRG', 'DUMP.PRG', 'FIND.PRG',
@@ -48,7 +56,26 @@ def put(z, member, out):
         f.write(z.read(member))
 
 
+def gemsrc():
+    zpath = os.path.join(KIT, 'gemfull.zip')
+    if not os.path.exists(zpath):
+        os.makedirs(KIT, exist_ok=True)
+        print('downloading', GEMFULL_URL)
+        urllib.request.urlretrieve(GEMFULL_URL, zpath)
+    z = zipfile.ZipFile(zpath)
+    n = 0
+    for name in z.namelist():
+        if name.startswith((GEM3 + 'AES/', GEM3 + 'DESKTOP/')) and not name.endswith('/'):
+            put(z, name, os.path.join(KIT, 'gem3src', name))
+            n += 1
+    print('kit/gem3src: %d files' % n)
+
+
 def main():
+    if '--gemsrc' in sys.argv:
+        gemsrc()
+        if len(sys.argv) == 2:
+            return
     zpath = os.path.join(KIT, 'gemport.zip')
     if not os.path.exists(zpath):
         os.makedirs(KIT, exist_ok=True)

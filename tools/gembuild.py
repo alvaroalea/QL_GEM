@@ -36,9 +36,11 @@ RD_SECTORS = [0]
 BUFBASE = 0x28000
 TPA_START = 0x40000
 KERNEL = ['RWA.O', 'SUP.O', 'MEM.O', 'FS.O', 'CON.O', 'TIME.O', 'LMUL.O']
-RAMFILES = ['GEM.PRG', 'GEM.RSC', 'DESKTOP.APP', 'DESKTOP.RSC',
-            'COMMAND.PRG', 'DOODLE.APP', 'DOODLE.RSC',
-            'HELLO.APP']
+# the RAM disk takes only what is needed to run (RAMFILES); the rest of the kit
+# (DOODLE, HELLO, sample fonts...) goes on gem_sys.img (SYSFILES, SYSONLY)
+RAMFILES = ['GEM.PRG', 'GEM.RSC', 'DESKTOP.APP', 'DESKTOP.RSC', 'COMMAND.PRG']
+SYSFILES = ['DOODLE.APP', 'DOODLE.RSC', 'HELLO.APP']
+SYSONLY = ('ASSIGN.SYS', 'BIG6.FNT', 'PROP.FNT')   # and the IBMHSS*.FNT
 
 sys.path.insert(0, HERE)
 from common import run, write_inc, font_from_rom  # noqa: E402
@@ -119,10 +121,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--rom', default=os.path.expanduser(
         '~/kicad/QL_Ordago/ref/Minerva_1.98a1.bin'))
-    ap.add_argument('--free', type=int, default=64,
+    ap.add_argument('--free', type=int, default=32,
                     help='free kilobytes on the RAM disk')
     ap.add_argument('--extra', action='append', default=[],
                     help='directory of extra files for the disks (programs\n                    to try); default: apps/ if it exists')
+    ap.add_argument('--ram-fonts', action='store_true',
+                    help='also put ASSIGN.SYS and the sample fonts on the RAM disk')
     ap.add_argument('--extra-ram', action='store_true',
                     help='extra files also on the RAM disk (by default only\n                    on gem_sys.img, B:)')
     ap.add_argument('--lang', default='en', choices=('es', 'en'),
@@ -230,6 +234,10 @@ def main():
     fontfiles = [f for f in fontfiles if f.split('=')[1] not in enames]
     extrafiles = [p + '=' + n for p, n in extra]
 
+    def is_sysonly(f):
+        n = f.split('=')[1]
+        return not a.ram_fonts and (n in SYSONLY or n.endswith('.FNT'))
+
     # 1. RAM disk
     ram = os.path.join(BUILD, 'ramdisk.img')
     files = [os.path.join(GFILES, f) + '=' + f for f in RAMFILES]
@@ -243,7 +251,7 @@ def main():
                   'notepad': 'NOTEPAD.APP'}
         files.append((shell_path(shells[a.shell]) if a.shell in shells
                       else a.shell) + '=DESKTOP.APP')
-    files += fontfiles + ramapps
+    files += [f for f in fontfiles if not is_sysonly(f)] + ramapps
     if a.extra_ram:
         files += extrafiles
     files.append(os.path.join(GSRC, 'DESKTOP.INF') + '=DESKTOP.INF')
@@ -271,6 +279,7 @@ def main():
                   'notepad': 'NOTEPAD.APP'}
         files.append((shell_path(shells[a.shell]) if a.shell in shells
                       else a.shell) + '=DESKTOP.APP')
+    files += [os.path.join(GFILES, f) + '=' + f for f in SYSFILES]
     files += fontfiles + sysapps + gamefiles + extrafiles
     files.append(inf_ab + '=DESKTOP.INF')
     files.append(icn + '=DESKLO.ICN')

@@ -549,7 +549,7 @@ static void add_menu_items(int *n, const char *spec, int skip_title, short *firs
             if (len > 2 && q[len - 2] == '^') ns = 1;
             w2[nl] = len - (ns ? 2 : 0) + (q[0] == '(' ? -1 : 0);
             hassc[nl] = ns;
-            maxw = imax(maxw, 2 + w2[nl] + (ns ? 5 : 0));
+            maxw = imax(maxw, 2 + w2[nl] + (ns ? 5 : 0) + 1);   /* +1: a blank column on the right */
             nl++;
             q += l; if (*q) q++;
         }
@@ -586,7 +586,7 @@ static void add_menu_items(int *n, const char *spec, int skip_title, short *firs
                 for (k = 2 + tl; k < maxw; k++) s[k] = ' ';
                 s[maxw] = 0;
                 if (hassc[j]) {
-                    s[maxw - 2] = '^'; s[maxw - 1] = line[l - 1];
+                    s[maxw - 3] = '^'; s[maxw - 2] = line[l - 1];
                     if (nshort < 16) { shortcut[nshort].key = line[l - 1]; shortcut[nshort].item = (short)(menu_no * 100 + j + 1); nshort++; }
                 }
             }

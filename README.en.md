@@ -38,8 +38,8 @@ Memory: the system (59K) is relocated to the top of RAM, like CP/M.
 | Total RAM | What happens |
 |---|---|
 | under ≈436K | back to BASIC with *out of memory* |
-| ≈436K-878K | no RAM disk: GEM.PRG is loaded from B: (`gem_sys.img`) or A: |
-| ≈879K or more | the loader reads `gem_rd` with QDOS and mounts RAM disk C: |
+| ≈436K-788K | no RAM disk: GEM.PRG is loaded from B: (`gem_sys.img`) or A: |
+| ≈789K or more | the loader reads `gem_rd` with QDOS and mounts RAM disk C: |
 | 4MB | tested: RAM disk, 3448K TPA and large VDI buffers |
 
 **GEM does not fit in 384K.** GEM.PRG takes 77K and DESKTOP.APP 90K (40K of
@@ -75,7 +75,7 @@ GEMDOS drives:
 |---|---|
 | A: | FLP1_, 720K FAT12 floppy (MS-DOS/Atari format) |
 | B: | FLP2_, same |
-| C: | RAM disk with the GEM files (about 290K, 64K free), boot drive if there is memory |
+| C: | RAM disk with the GEM files (about 230K, 32K free), boot drive if there is memory |
 
 The RAM disk is lost at power-off: anything to keep goes to A: or B:.
 `tools/fatimg.py` creates 720K FAT images for testing.
@@ -167,7 +167,7 @@ form; 68000 byte order):
 `FONDO.APP` (`gemsrc/apps/fondo.s`, on the GEM disks and on the RAM disk) is
 the GEM version of QMac's "Desktop Pattern" (`qback.c` of QL_Mac, same author,
 GPL3): an 8×8 pixel, 4 colour pattern edited on a grid (click or drag), 20
-preset patterns in a list, a palette, a preview and Apply. The language is
+preset patterns in a list, a palette, a preview and Apply. It is a real GEM window (title bar, closer, mover; it handles `WM_REDRAW`, `WM_MOVED`, `WM_CLOSED`), not a modal dialog. The language is
 chosen at build time: `make QLANG=es` (default `en`).
 
 The AES paints the desktop with `vr_recfl`, fill style 4 and colour 4 (the
@@ -190,6 +190,40 @@ Apply saves the tile in `WALLPAPR.DAT` (16 bytes) in the root of the boot
 drive, and the VDI reads it at start. With the RAM disk as boot drive that is
 lost at power-off: to keep it, put it on the RAM disk when building it
 (`apps/WALLPAPR.DAT` and `--extra-ram`), or boot from a FAT disk.
+
+## Sources of DESKTOP.APP, COMMAND.PRG and GEM.PRG
+
+The GEMPORT kit only has these three programs as binaries. `gemsrc/dri/` has
+their **commented disassembly**, which assembles (vasm) to the identical file,
+byte by byte, with its symbol table and relocation table:
+
+    make dri-check      # assemble gemsrc/dri/*.s and compare with gemport/gem/
+                        # (make test does it too)
+    make dri            # write them again (downloads the C sources of GEM/3 to
+                        # kit/gem3src)
+
+- `desktop.s`, `command.s`, `gem.s` (+ `.sym`, the original symbol table) and
+  `gemdefs.inc` (names of the GEMDOS, BIOS, XBIOS and AES calls, object types,
+  flags and states, window messages).
+- The code is found by following the program from every symbol (100 % of the
+  text of DESKTOP and GEM, and all of COMMAND but one `andi.b` instruction
+  with a sign-extended immediate, which is written as words). The
+  absolute addresses of the program are labels (`L_xxxx`, `B_xxxx` in the bss),
+  not numbers.
+- The names of the functions come from the symbol table (cut to 8 characters)
+  completed with the C sources of **GEM/3** (`gemfull.zip`, Caldera, GPL v2:
+  AES and Desktop, version 3.13 for the 8086; 258 functions of the Desktop and
+  310 of the AES match). Every function has its C declaration, the comment of
+  the source, the module (`DESKFUN.C`...), and the parameters (`8(a6)` →
+  `; defbut`) and locals that can be checked against the code. Those of COMMAND
+  come from the debug symbols of the compiler. The calls to GEMDOS/BIOS/XBIOS,
+  the AES opcodes and the `trap #2` calls have names.
+- The GEM/3 sources are newer and for another processor: the binary is not
+  assumed to be their compilation; only what agrees with the code is written.
+- The tools: `tools/m68kdis.py` (68000 decoder), `tools/prgdis.py`
+  (disassembler of `.PRG` files with DRI symbols), `tools/prgannot.py` and
+  `tools/gemcsrc.py` (comments and names), `tools/prgbuild.py` (rebuilds the
+  `.PRG` and compares it) and `tools/gemdri.py`.
 
 ## QMac games
 

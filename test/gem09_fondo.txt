@@ -13,7 +13,7 @@ run 5000
 key 57 0
 run 120000
 expectcrc 0 100 90 250 510742E9
-mouse 23 22
+mouse 23 17
 run 300
 button L 1
 run 200

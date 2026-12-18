@@ -6,6 +6,8 @@ cd "$(dirname "$0")/.."
 ROM=${QLROM:-$HOME/kicad/QL_Ordago/ref/Minerva_1.98a1.bin}
 TCROM=${TCROM:-$HOME/kicad/QL_Ordago/ref/trumpcard_versions/tc219_src/tc219_bin}
 make -s -C emu
+# the commented sources of the DRI binaries must assemble to the same files
+python3 tools/gemdri.py check
 # the system as it is without apps/ (the tests count on the files of C:)
 REF=build/ref
 python3 tools/gembuild.py --rom "$ROM" --build "$REF" --no-extra >/dev/null

@@ -28,13 +28,19 @@ cur             rs.w    1               ; preset shown (-1: edited)
 top             rs.w    1               ; first preset of the list
 col             rs.w    1               ; colour (GEM index) painted
 done            rs.w    1               ; 1: leave
+whandle         rs.w    1               ; the window
+wx              rs.w    1               ; the work area of the window (the dialog)
+wy              rs.w    1
+evs             rs.w    1               ; events of the last evnt_multi
+msg             rs.w    8               ; the message buffer
 tile            rs.b    64
 pwords          rs.w    8
 path            rs.b    24
 d_SIZE          rs.b    0
 
 DLG_X           equ     98
-DLG_Y           equ     25
+DLG_Y           equ     30
+WKIND           equ     $0B             ; name, closer, mover
 FIRSTROW        equ     70
 O_PAL           equ     65
 O_UP            equ     77
@@ -109,34 +115,40 @@ start:
         VDI     100,0,11,0
         move.w  vctl+12(a4),vh(a4)
         lea     tree(pc),a0             ; the dialog in the middle
-        move.w  #DLG_X,16(a0)
-        move.w  #DLG_Y,18(a0)
         move.w  #1,col(a4)              ; black
         bsr     start_tile              ; the current wallpaper, or Gray 50%
         bsr     set_rows
         bsr     set_pal
-        move.w  #1,ain(a4)
-        AES     107,1,1,0,0             ; wind_update(BEG_UPDATE)
-        clr.w   ain(a4)
-        bsr     big_rect                ; form_dial(FMD_START)
-        AES     51,9,1,0,0
-        bsr     draw_all
+        bsr     open_window
+        bsr     redraw_work
 
-.ev     move.w  #1,ain(a4)              ; evnt_button: wait for a click
+.ev     move.w  #$12,ain(a4)            ; evnt_multi: button | message
         move.w  #1,ain+2(a4)
         move.w  #1,ain+4(a4)
-        AES     21,3,5,0,0
+        move.w  #1,ain+6(a4)
+        lea     ain+8(a4),a0
+        moveq   #9,d0
+.z      clr.w   (a0)+                   ; no rectangles, no timer
+        dbra    d0,.z
+        lea     msg(a4),a0
+        move.l  a0,aadr_in(a4)
+        AES     25,16,7,1,0
+        move.w  aout(a4),evs(a4)
+        btst    #1,evs+1(a4)            ; a click on the dialog
+        beq     .nb
         move.w  aout+2(a4),d0
         move.w  aout+4(a4),d1
         bsr     find
         bsr     dispatch
-        tst.w   done(a4)
+.nb     btst    #4,evs+1(a4)            ; a message of the window manager
+        beq     .nm
+        bsr     message
+.nm     tst.w   done(a4)
         beq     .ev
-        move.w  #3,ain(a4)              ; form_dial(FMD_FINISH)
-        bsr     big_rect
-        AES     51,9,1,0,0
-        clr.w   ain(a4)
-        AES     107,1,1,0,0             ; wind_update(END_UPDATE)
+        move.w  whandle(a4),ain(a4)     ; wind_close, wind_delete
+        AES     102,1,1,0,0
+        move.w  whandle(a4),ain(a4)
+        AES     103,1,1,0,0
         VDI     101,0,0,0               ; v_clsvwk
         AES     19,0,1,0,0              ; appl_exit
         clr.w   -(sp)                   ; Pterm0
@@ -146,9 +158,11 @@ start:
 ; ---- calls
 aes_call:
         movem.l d1-d7/a0-a6,-(sp)
+        cmp.w   #25,ctl(a4)             ; evnt_multi brings its own buffer
+        beq     .own
         lea     tree(pc),a0
         move.l  a0,aadr_in(a4)
-        lea     aes_pb(a4),a0
+.own    lea     aes_pb(a4),a0
         move.l  a0,d1
         move.w  #$C8,d0
         trap    #2
@@ -164,16 +178,152 @@ vdi_call:
         movem.l (sp)+,d1-d7/a0-a6
         rts
 
-; ain[5..8] = the rectangle of the dialog (a little bigger), ain[1..4] = 0
-big_rect:
-        clr.w   ain+2(a4)
+; ---- the window: the dialog is its work area
+open_window:
+        clr.w   ain(a4)                 ; wind_calc(WC_BORDER, kind, work area)
+        move.w  #WKIND,ain+2(a4)
+        move.w  #DLG_X,ain+4(a4)
+        move.w  #DLG_Y,ain+6(a4)
+        move.w  #DLG_W,ain+8(a4)
+        move.w  #DLG_H,ain+10(a4)
+        AES     108,6,5,0,0
+        move.w  #WKIND,ain(a4)          ; wind_create
+        move.w  aout+2(a4),ain+2(a4)
+        move.w  aout+4(a4),ain+4(a4)
+        move.w  aout+6(a4),ain+6(a4)
+        move.w  aout+8(a4),ain+8(a4)
+        AES     100,5,1,0,0
+        move.w  aout(a4),whandle(a4)
+        move.w  ain+2(a4),d4            ; keep the rectangle for wind_open
+        move.w  ain+4(a4),d5
+        move.w  ain+6(a4),d6
+        move.w  ain+8(a4),d7
+        move.w  whandle(a4),ain(a4)     ; wind_set(WF_NAME)
+        move.w  #2,ain+2(a4)
+        lea     str_title(pc),a0
+        move.l  a0,d0
+        swap    d0
+        move.w  d0,ain+4(a4)
+        swap    d0
+        move.w  d0,ain+6(a4)
+        clr.w   ain+8(a4)
+        clr.w   ain+10(a4)
+        AES     105,6,1,0,0
+        move.w  whandle(a4),ain(a4)     ; wind_open
+        move.w  d4,ain+2(a4)
+        move.w  d5,ain+4(a4)
+        move.w  d6,ain+6(a4)
+        move.w  d7,ain+8(a4)
+        AES     101,5,1,0,0
+        bra     get_work
+get_work:                               ; wx, wy = the work area; the tree goes there
+        move.w  whandle(a4),ain(a4)
+        move.w  #4,ain+2(a4)
+        AES     104,2,5,0,0
+        move.w  aout+2(a4),wx(a4)
+        move.w  aout+4(a4),wy(a4)
+        lea     tree(pc),a0
+        move.w  wx(a4),16(a0)
+        move.w  wy(a4),18(a0)
+        rts
+
+; the messages of the window manager
+message:
+        move.w  msg(a4),d0
+        cmp.w   #20,d0                  ; WM_REDRAW
+        bne     .t
+        movem.w msg+8(a4),d4-d7
+        bra     redraw
+.t      cmp.w   #21,d0                  ; WM_TOPPED
+        bne     .c
+        move.w  whandle(a4),ain(a4)
+        move.w  #10,ain+2(a4)           ; WF_TOP
         clr.w   ain+4(a4)
         clr.w   ain+6(a4)
         clr.w   ain+8(a4)
-        move.w  #DLG_X-4,ain+10(a4)
-        move.w  #DLG_Y-4,ain+12(a4)
-        move.w  #DLG_W+8,ain+14(a4)
-        move.w  #DLG_H+8,ain+16(a4)
+        clr.w   ain+10(a4)
+        AES     105,6,1,0,0
+        rts
+.c      cmp.w   #22,d0                  ; WM_CLOSED
+        bne     .m
+        move.w  #1,done(a4)
+        rts
+.m      cmp.w   #28,d0                  ; WM_MOVED
+        bne     .x
+        move.w  whandle(a4),ain(a4)
+        move.w  #5,ain+2(a4)            ; WF_CURRXYWH
+        move.w  msg+8(a4),ain+4(a4)
+        move.w  msg+10(a4),ain+6(a4)
+        move.w  msg+12(a4),ain+8(a4)
+        move.w  msg+14(a4),ain+10(a4)
+        AES     105,6,1,0,0
+        bsr     get_work
+        bra     redraw_work
+.x      rts
+
+; redraw the dialog where it is in view, inside the rectangle d4-d7 (x, y, w, h)
+redraw_work:
+        move.w  wx(a4),d4
+        move.w  wy(a4),d5
+        move.w  #DLG_W,d6
+        move.w  #DLG_H,d7
+redraw:
+        add.w   d4,d6                   ; -> x2, y2
+        add.w   d5,d7
+        movem.w d4-d7,msg+8(a4)         ; (the message is done with)
+        move.w  #1,ain(a4)
+        AES     107,1,1,0,0             ; wind_update(BEG_UPDATE)
+        move.w  whandle(a4),ain(a4)
+        move.w  #11,ain+2(a4)           ; WF_FIRSTXYWH
+.r      AES     104,2,5,0,0
+        move.w  aout+6(a4),d0
+        ble     .e
+        move.w  aout+8(a4),d1
+        ble     .e
+        movem.w aout+2(a4),d4-d5        ; the part in view: x, y
+        move.w  d4,d6
+        add.w   d0,d6                   ; x2
+        move.w  d5,d7
+        add.w   d1,d7                   ; y2
+        cmp.w   msg+8(a4),d4            ; with the rectangle
+        bge     .a
+        move.w  msg+8(a4),d4
+.a      cmp.w   msg+10(a4),d5
+        bge     .b
+        move.w  msg+10(a4),d5
+.b      cmp.w   msg+12(a4),d6
+        ble     .c
+        move.w  msg+12(a4),d6
+.c      cmp.w   msg+14(a4),d7
+        ble     .d
+        move.w  msg+14(a4),d7
+.d      sub.w   d4,d6                   ; w, h
+        ble     .n
+        sub.w   d5,d7
+        ble     .n
+        movem.w d4-d7,-(sp)
+        move.w  d4,vpts(a4)             ; vs_clip
+        move.w  d5,vpts+2(a4)
+        add.w   d4,d6
+        add.w   d5,d7
+        subq.w  #1,d6
+        subq.w  #1,d7
+        move.w  d6,vpts+4(a4)
+        move.w  d7,vpts+6(a4)
+        move.w  #1,vin(a4)
+        VDI     129,2,1,0
+        movem.w (sp)+,d4-d7
+        moveq   #0,d0
+        moveq   #8,d3
+        bsr     draw_rect
+        bsr     draw_preview
+.n      move.w  whandle(a4),ain(a4)
+        move.w  #12,ain+2(a4)           ; WF_NEXTXYWH
+        bra     .r
+.e      clr.w   vin(a4)                 ; no clip
+        VDI     129,2,1,0
+        clr.w   ain(a4)
+        AES     107,1,1,0,0             ; wind_update(END_UPDATE)
         rts
 
 reloc_tree:                             ; string pointers + app_base
@@ -202,18 +352,11 @@ draw_rect:
         AES     42,6,1,1,0
         rts
 draw_all:
-        moveq   #0,d0
-        moveq   #8,d3
-        move.w  #DLG_X-3,d4
-        move.w  #DLG_Y-3,d5
-        move.w  #DLG_W+6,d6
-        move.w  #DLG_H+6,d7
-        bsr     draw_rect
-        bra     draw_preview
+        bra     redraw_work
 ; part of the dialog (x, y, w, h relative to it): root drawn clipped to it
 draw_part:                              ; d4-d7 relative -> absolute
-        add.w   #DLG_X,d4
-        add.w   #DLG_Y,d5
+        add.w   wx(a4),d4
+        add.w   wy(a4),d5
         moveq   #0,d0
         moveq   #1,d3
         bra     draw_rect
@@ -244,8 +387,10 @@ draw_obj:
         move.w  18(a0),d5
         move.w  20(a0),d6
         move.w  22(a0),d7
-        add.w   #DLG_X-2,d4
-        add.w   #DLG_Y-2,d5
+        add.w   wx(a4),d4
+        add.w   wy(a4),d5
+        subq.w  #2,d4
+        subq.w  #2,d5
         add.w   #4,d6
         add.w   #4,d7
         moveq   #0,d3
@@ -364,10 +509,16 @@ draw_preview:                           ; v_escape 1003
         moveq   #7,d0
 .c      move.w  (a0)+,(a1)+
         dbra    d0,.c
-        move.w  #DLG_X+244,vpts(a4)
-        move.w  #DLG_Y+134,vpts+2(a4)
-        move.w  #DLG_X+244+55,vpts+4(a4)
-        move.w  #DLG_Y+134+39,vpts+6(a4)
+        move.w  wx(a4),d0
+        move.w  wy(a4),d1
+        add.w   #244,d0
+        add.w   #134,d1
+        move.w  d0,vpts(a4)
+        move.w  d1,vpts+2(a4)
+        add.w   #55,d0
+        add.w   #39,d1
+        move.w  d0,vpts+4(a4)
+        move.w  d1,vpts+6(a4)
         VDI     5,2,8,1003
         rts
 
@@ -482,7 +633,7 @@ dispatch:
         bne     .nt
         lea     tree(pc),a0
         move.w  O_SLIDER*24+18(a0),d1
-        add.w   #DLG_Y,d1               ; top of the slider on the screen
+        add.w   wy(a4),d1               ; top of the slider on the screen
         move.w  top(a4),d2
         cmp.w   aout+4(a4),d1           ; the mouse above it?
         bgt     .pgup
@@ -512,7 +663,7 @@ scrolled:
 drag_slider:
         lea     tree(pc),a0
         move.w  O_SLIDER*24+18(a0),d3
-        add.w   #DLG_Y,d3
+        add.w   wy(a4),d3
         move.w  aout+4(a4),d4
         sub.w   d3,d4                   ; where it was grabbed
         move.w  d4,d5
@@ -521,7 +672,8 @@ drag_slider:
         beq     .dx
         move.w  aout+4(a4),d0
         sub.w   d5,d0
-        sub.w   #DLG_Y+TRK_Y,d0         ; y of the slider in the track
+        sub.w   wy(a4),d0
+        sub.w   #TRK_Y,d0               ; y of the slider in the track
         bpl     .p1
         moveq   #0,d0
 .p1     cmp.w   #SL_RANGE,d0
@@ -626,7 +778,7 @@ apply:
         move.w  #512,ain+14(a4)
         move.w  #256,ain+16(a4)
         AES     51,9,1,0,0
-        bra     draw_all
+        bra     redraw_work
 
 s_file: dc.b    "WALLPAPR.DAT",0
         even
