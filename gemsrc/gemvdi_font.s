@@ -15,36 +15,19 @@
 ;                         are ignored
 ; =============================================================================
 
-; ---- GEMDOS calls (trap #1) from inside the VDI
+; ---- file access from inside the VDI (vst_load_fonts / ASSIGN.SYS)
+; There is no GEMDOS any more: these three go to QOS (phase 4 of
+; GENonQDOS.md). Until then every open fails (d0 < 0).
 ; a0 = path -> d0 = handle (< 0: error)
 gd_open:
-        movem.l d1-d7/a0-a6,-(sp)
-        clr.w   -(sp)                   ; read only
-        move.l  a0,-(sp)
-        move.w  #$3D,-(sp)
-        trap    #1
-        addq.l  #8,sp
-        movem.l (sp)+,d1-d7/a0-a6
+        moveq   #-1,d0
         rts
 ; d0.w = handle, d1 = bytes, a0 = buffer -> d0 = bytes read (< 0: error)
 gd_read:
-        movem.l d1-d7/a0-a6,-(sp)
-        move.l  a0,-(sp)
-        move.l  d1,-(sp)
-        move.w  d0,-(sp)
-        move.w  #$3F,-(sp)
-        trap    #1
-        lea     12(sp),sp
-        movem.l (sp)+,d1-d7/a0-a6
+        moveq   #-1,d0
         rts
 ; d0.w = handle
 gd_close:
-        movem.l d0-d7/a0-a6,-(sp)
-        move.w  d0,-(sp)
-        move.w  #$3E,-(sp)
-        trap    #1
-        addq.l  #4,sp
-        movem.l (sp)+,d0-d7/a0-a6
         rts
 
 ; a0 = path, a1 = buffer, d1 = size -> d0 = bytes read (< 0: error)

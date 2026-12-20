@@ -440,11 +440,50 @@ la imagen es de prueba (aún no es GEM); la prueba de fugas no se ha validado
 provocando una fuga adrede; el `MODE 8: CLS` lo hace el `boot` de BASIC;
 sin probar en hardware real.
 
-**Fase 3 — Plataforma: pantalla, tic, ratón, teclado, reloj (M).** `qpump`
+**Fase 3 — Plataforma: pantalla, tic, ratón, teclado, reloj (M). HECHA el 2026-12-20** (ver nota al final). `qpump`
 y los ganchos de la sección 3.3, tabla de teclas reconfigurable (`en`, `es`),
 detección QIMSI → QIMI → teclado, `MT.DMODE`, limpieza de pantalla al salir. Prueba: el VDI actual dibuja un escritorio sintético
 desde un programa de prueba; el cursor sigue al ratón QIMI (`mouse_move` de
 sQLux), clic y tecla llegan, el reloj avanza.
+
+*Resultado de la fase 3:* `src/qplat.s` (capa de plataforma: tic con `MT.LPOLL`,
+ratón QIMSI sondeado / QIMI con rutina residente, teclado `IO.FBYTE` + `KEYROW`
+con tabla `GEM_KEY`, reloj `MT.RCLCK` -> fecha DOS, `qpump`, `q_idle`),
+`src/qsys3.s` (imagen: plataforma + el VDI actual + programa de prueba
+`src/q3test.s`), `tools/mkkeys.py` (tablas `en` y `es`, `GEM_KEY_EN/ES`) y
+`tools/qbuild.py` (construye todo en `build/q/`). `test/phase3.py` pasa en **JS
+y Minerva 1.98** (sQLux): el VDI dibuja el escritorio sintético; con QIMI y con
+QIMSI el cursor llega a +40,+20, el clic se cuenta, las teclas llegan por la
+tabla (la tabla de `GEM_KEY` se lee: 'a' -> 'X' en la prueba), la fecha coincide
+con la del anfitrión, el tic va a ~50 Hz, y tras salir con la QIMI SuperBASIC
+sigue vivo con el ratón en movimiento (la rutina queda residente).
+
+Cambios en el código del VDI (`gemsrc/`): se quitaron las secciones críticas
+con `sr` (privilegiadas) de `gemvdi_mouse.s`; los `stop` de `v_locator/choice/
+string` llaman a `q_idle`; `vq_key_s` usa `KEYROW`; las llamadas a GEMDOS de
+`gemvdi_font.s` (`gd_open/read/close`) son ahora un fallo fijo hasta la fase 4;
+las escapes de consola de texto de `v_escape` ya no hacen nada (la consola del
+BIOS antiguo no existe).
+
+Lo aprendido (ver `docs/correcciones/hallazgos-nuevos.md`):
+- **La RAM interna de 128K es lenta** (comparte el bus con la pantalla): el
+  VDI dibujaba ~20 veces más despacio que desde la RAM de expansión. `qboot`
+  pide bloques con `MT.ALCHP` hasta que uno cae por encima de `$40000` y
+  devuelve los de abajo.
+- **Los traps de QDOS estropean más registros de los que se creía** (`d0-d3`,
+  `a0-a3`): el estado debe vivir en `d4-d7/a4-a6` o en memoria.
+- **Un nombre de fichero en dirección impar hace que `IO.OPEN` se quede
+  colgado** (sQLux): hay que alinear siempre las cadenas de nombre. (Matiza lo
+  de la fase 0: la lectura de palabra impar *no* da error, pero esto sí cuelga.)
+- **Detección del ratón sin tocar `$1BFBE`**: sQLux devuelve `$FEDF` con el bit
+  4 puesto con una QIMSI y `$1BF9C = $FF` con una QIMI (todo 0 sin ratón). Esa
+  heurística viene del emulador; **en un QL real no está verificada**.
+
+Límites: sin hardware real; no se ha comprobado que un segundo arranque con la
+QIMI reutilice la rutina residente en vez de enlazar otra; el último recurso
+(cursores del teclado) no está hecho (fase 8); la fuente sigue siendo la de la
+ROM (la 6x10 libre se convierte más adelante); los eventos solo llegan a una
+cola y a las variables del VDI: el AES aún no los consume (fase 5).
 
 **Fase 4 — QOS memoria y ficheros (L).** Asignador, Fopen..Fsnext por QDOS,
 nombres (sección 4, etapa a: traducción de unidades), `Dfree`, fechas.

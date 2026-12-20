@@ -90,18 +90,15 @@ scrn_clip:
 .d      rts
 
 ; ---- show / hide
-hide_c: move.w  sr,-(sp)
-        or.w    #$0700,sr
+hide_c:
         addq.w  #1,hide_cnt
         cmp.w   #1,hide_cnt
         bne     .x
         bsr     cur_undraw
-.x      move.w  (sp)+,sr
-        rts
+.x      rts
 
 ; d0 = 0: show whatever the count, else undo one hide
-show_c: move.w  sr,-(sp)
-        or.w    #$0700,sr
+show_c:
         tst.w   hide_cnt
         beq     .x
         tst.w   d0
@@ -116,8 +113,7 @@ show_c: move.w  sr,-(sp)
         move.w  gcury,d1
         bsr     cur_draw
         movem.l (sp)+,d0-d1
-.x      move.w  (sp)+,sr
-        rts
+.x      rts
 
 v_hide_c:
         bra     hide_c
@@ -223,8 +219,6 @@ cur_undraw:
 vsc_form:
         move.l  a2,a0
 set_form:
-        move.w  sr,-(sp)
-        or.w    #$0700,sr
         move.b  m_drawn,-(sp)
         bsr     cur_undraw
         move.w  (a0)+,m_hx
@@ -253,8 +247,7 @@ set_form:
         move.w  gcurx,d0
         move.w  gcury,d1
         bsr     cur_draw
-.x      move.w  (sp)+,sr
-        rts
+.x      rts
 
 arrow:  dc.w    0,0,1,0,1
         dc.w    $C000,$E000,$F000,$F800,$FC00,$FE00,$FF00,$FF80
@@ -277,11 +270,8 @@ vex_timv:
         bsr     ret1
         lea     user_tim,a0
 vex:    move.l  v_contrl,a1
-        move.w  sr,-(sp)
-        or.w    #$0700,sr
         move.l  (a0),18(a1)
         move.l  14(a1),(a0)
-        move.w  (sp)+,sr
         rts
 
 vq_mouse:
@@ -300,7 +290,7 @@ v_locator:
         beq     .out
 .w      tst.w   mbut
         bne     .p
-        stop    #$2000
+        bsr     q_idle                  ; (was: stop) pump events, wait a frame
         bra     .w
 .p      moveq   #$20,d0                 ; terminator: left button
         btst    #1,mbut+1
@@ -309,7 +299,7 @@ v_locator:
 .t      bsr     ret1
 .u      tst.w   mbut                    ; wait for the release
         beq     .out
-        stop    #$2000
+        bsr     q_idle                  ; (was: stop) pump events, wait a frame
         bra     .u
 .out    move.l  v_ptsout,a0
         move.w  gcurx,(a0)+
@@ -333,7 +323,7 @@ v_choice:
 .req    move.w  kb_head,d0
         cmp.w   kb_tail,d0
         bne     .k
-        stop    #$2000
+        bsr     q_idle                  ; (was: stop) pump events, wait a frame
         bra     .req
 .k      bsr     .key
         bra     ret1
@@ -367,7 +357,7 @@ v_string:
         bne     .k
         cmp.w   #2,W_INMODE+6(a6)
         beq     .x
-        stop    #$2000
+        bsr     q_idle                  ; (was: stop) pump events, wait a frame
         bra     .l
 .k      bsr     kb_get
         cmp.b   #13,d0

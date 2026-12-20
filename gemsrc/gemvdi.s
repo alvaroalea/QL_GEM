@@ -401,7 +401,7 @@ scr_clear:
 penw:   dc.w    $FFFF,$00FF,$FF00,$0000
 
 ; =============================================================================
-; escapes: the text console on the same screen
+; escapes: the text console of the old BIOS is gone
 ; =============================================================================
 v_escape:
         move.w  10(a1),d0
@@ -415,57 +415,10 @@ v_escape:
         moveq   #2,d0
         bra     nint
 .e2     cmp.w   #2,d0                   ; 2: exit alpha mode
-        bne     .e3
-        bsr     cursor_off
-        bra     v_clrwk
-.e3     cmp.w   #3,d0                   ; 3: enter alpha mode
-        bne     .e4
-        bsr     cls
-        clr.w   cur_x
-        clr.w   cur_y
-        rts
-.e4     cmp.w   #12,d0                  ; 12: text
-        bne     .e11
-        move.w  6(a1),d1
-        bra     .te
-.tl     move.w  (a2)+,d0
-        bsr     conout
-.te     dbra    d1,.tl
-        rts
-.e11    cmp.w   #11,d0                  ; 11: cursor to row, column (1..)
-        bne     .e15
-        move.w  (a2),d0
-        subq.w  #1,d0
-        move.w  d0,cur_y
-        move.w  2(a2),d0
-        subq.w  #1,d0
-        move.w  d0,cur_x
-        rts
-.e15    cmp.w   #15,d0                  ; 15: where is the cursor
-        bne     .ec
-        move.l  v_intout,a0
-        move.w  cur_y,d0
-        addq.w  #1,d0
-        move.w  d0,(a0)+
-        move.w  cur_x,d0
-        addq.w  #1,d0
-        move.w  d0,(a0)
-        moveq   #2,d0
-        bra     nint
-.ec     lea     esc_codes(pc),a0        ; 4..10, 13, 14: ESC sequences
-        cmp.w   #14,d0
-        bhi     .x
-        move.b  -4(a0,d0.w),d1
-        beq     .x
-        moveq   #27,d0
-        bsr     conout
-        move.b  d1,d0
-        bra     conout
-.x      rts
-esc_codes:
-        dc.b    'A','B','C','D','H','J','K',0,0,'p','q'
-        even                    ; 4 up 5 down 6 right 7 left 8 home 9 eos
-                                ; 10 eol 13/14 reverse on/off
+        bne     .x
+        bra     v_clrwk                 ; (the other escapes drove the text
+.x      rts                             ;  console of the old BIOS, which is
+                                        ;  gone: they do nothing)
 
 ; =============================================================================
 ; attributes
@@ -740,17 +693,8 @@ vqf_attr:
 
 vq_key_s:
         moveq   #0,d0
-        move.b  kb_mods,d1              ; 4 shift 2 ctrl 1 alt
-        btst    #2,d1
-        beq     .c
-        or.b    #3,d0
-.c      btst    #1,d1
-        beq     .a
-        or.b    #4,d0
-.a      btst    #0,d1
-        beq     .x
-        or.b    #8,d0
-.x      bra     ret1
+        bsr     keyrow7                 ; d0 = shift 3, ctrl 4, alt 8 (QDOS KEYROW)
+        bra     ret1
 
 ; =============================================================================
 ; drawing set up: colour, writing mode, pattern

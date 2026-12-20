@@ -20,6 +20,8 @@
 
         include "qdos.inc"
 
+FAST_RAM        equ     $40000          ; start of the expansion RAM
+
         ifnd    QTEST
 QTEST           equ     0
         endif
@@ -66,13 +68,41 @@ go:     moveq   #MT_INF,d0
         moveq   #-1,d3
         trap    #3
         ; ---- 2. image
-        moveq   #MT_ALCHP,d0
+        ; The code must run in the expansion RAM ($40000 up): the internal
+        ; 128K is shared with the display and the CPU waits for it. QDOS hands
+        ; out the lowest free block, so blocks that land below $40000 are kept
+        ; (up to 8) until one lands above, and then given back.
+        sub.l   a6,a6                   ; a6 = chain of the rejected blocks
+        moveq   #8,d4
+.try    moveq   #MT_ALCHP,d0
         move.l  #IMG_SPAN,d1
         moveq   #-1,d2
         trap    #1
         tst.l   d0
-        bne     .close
-        move.l  a0,a5                   ; a5 = block
+        bne.s   .nofast                 ; (no more memory: use what we have)
+        cmp.l   #FAST_RAM,a0
+        bhs.s   .got
+        move.l  a6,(a0)                 ; rejected: chain it
+        move.l  a0,a6
+        subq.w  #1,d4
+        bne.s   .try
+        bra.s   .nofast
+.got    move.l  a0,a5
+.free   move.l  a6,d0                   ; give the rejected ones back
+        beq.s   .freed
+        move.l  a6,a0
+        move.l  (a0),a6
+        moveq   #MT_RECHP,d0
+        trap    #1
+        bra.s   .free
+.freed  move.l  a5,d0
+        bra.s   .have
+.nofast move.l  a6,d0                   ; the last rejected one will do
+        beq     .close
+        move.l  d0,a5
+        move.l  (a5),a6
+        bra.s   .free
+.have   move.l  a5,a0
         lea     image(pc),a1
         move.l  #IMG_LEN/4-1,d0
 .cp     move.l  (a1)+,(a0)+

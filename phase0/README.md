@@ -22,3 +22,4 @@ Banco de pruebas para `../GENonQDOS.md`. Nada de aqui se ejecuta en un QL real.
 | t_e6 | MDINF/RENAME/MT.ALCHP/MT.FREE (host dir) |
 | t_e8 | argumentos de EXEC, instrucciones privilegiadas |
 | t_e9, t_e10, t_e11 | raton QIMI/QIMSI, MT.LXINT, manejador residente |
+| t_e12 | deteccion del raton sin efectos secundarios (`$FEDF`, `$1BF9C`) con QIMI, QIMSI y sin raton |

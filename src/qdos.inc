@@ -16,3 +16,18 @@ SD_DCUR         equ     15
 SD_CLEAR        equ     32
 ; errors
 ERR_NC          equ     -1
+; more trap #1
+MT_RCLCK        equ     19              ; -> d1 = seconds since 1961-01-01
+MT_IPCOM        equ     17              ; a3 = command block -> d1.b
+MT_LXINT        equ     26              ; a0 = link {next, routine}
+MT_RXINT        equ     27
+MT_LPOLL        equ     28
+MT_RPOLL        equ     29
+MT_SUSJB        equ     8               ; d1 = job, d3 = frames, a1 = flag
+MT_ALRES        equ     14
+; trap #2 / #3
+IO_DELET        equ     4
+IO_FSTRG        equ     3               ; d2 = bytes, a1 = buffer -> d1 = count
+IO_SSTRG        equ     7               ; d2 = bytes, a1 = buffer
+; errors
+ERR_EF          equ     -10
