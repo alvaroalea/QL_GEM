@@ -1,5 +1,5 @@
 ; =============================================================================
-; gembios.s - GEMDOS BIOS for the Sinclair QL + Trump Card + QICT OS card
+; gembios.s - GEMDOS BIOS for the Sinclair QL + Trump Card
 ;
 ; Runs Digital Research's GEMDOS (kernel objects from the GPL GEMPORT kit)
 ; with the GEM AES and Desktop on top, and the resident VDI of this project
@@ -53,7 +53,6 @@ gem_start:                              ; d6 = end of the TPA (from the
         blo.s   .clr
         move.l  d7,ramdisk
         bsr     mem_init                ; d6: TPA, big VDI buffers
-        bsr     vec_init
         bsr     hw_init
         bsr     con_init
         bsr     mouse_init              ; VDI mouse vectors (used by the IRQ)
@@ -207,25 +206,9 @@ name_cmd:
         even
 
 ; -----------------------------------------------------------------------------
-vec_init:
-        lea     $8,a0
-        lea     unexpected(pc),a1
-        move.w  #254-2,d0               ; vectors 2..254, NOT 255 ($3FC-$3FF)
-.v      move.l  a1,(a0)+
-        dbra    d0,.v
-        lea     int_rte(pc),a1
-        move.l  a1,24*4.w               ; spurious
-        lea     25*4.w,a0
-        moveq   #6,d0
-.av     move.l  a1,(a0)+                ; autovectors 1..7
-        dbra    d0,.av
-        lea     gint2(pc),a1
-        move.l  a1,26*4.w
-        lea     bios_trap13(pc),a1
-        move.l  a1,45*4.w
-        lea     xbios_trap14(pc),a1
-        move.l  a1,46*4.w
-        rts
+; vec_init is gone: the exception vectors are in the QL ROM and cannot be
+; written without the OS card. The handlers below (gint2, bios_trap13,
+; xbios_trap14, int_rte, unexpected) are kept for the QDOS port (GENonQDOS.md).
 int_rte:
         rte
 
@@ -440,8 +423,6 @@ b_setexc:
         move.l  (a0),d2
         cmp.w   #$100,d1
         bhs.s   .ext
-        cmp.w   #255,d1                 ; $3FE toggles the OS card
-        beq.s   .ro
         cmp.w   #26,d1                  ; level 2 is ours
         beq.s   .ro
         and.l   #$FF,d1
@@ -759,7 +740,7 @@ copy512:
 
 msg_banner:
         dc.b    $1A,"GEMDOS (c) 1985 Digital Research - GPL release",13,10
-        dc.b    "QL BIOS: Trump Card, QICT OS card, QIMI mouse",13,10,0
+        dc.b    "QL BIOS: Trump Card, QIMI mouse",13,10,0
 msg_gem:        dc.b    "Starting ",0
 msg_tpa:        dc.b    "K TPA",13,10,0
 msg_crlf:       dc.b    13,10,0

@@ -6,4 +6,3 @@ reset
 run 5000
 key 57 0
 run 30000
-expectcard 0

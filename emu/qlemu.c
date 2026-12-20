@@ -4,14 +4,12 @@
  * Emulates just enough of: 68008 (Musashi 68000 core, address errors on),
  * QL ROM + RAM, ZX8302 (frame interrupt, 65536 Hz bit, IPC link with a
  * keyboard), ZX8301 screen (OCR of the text, PPM dump), Trump Card RAM and
- * WD1770 + drive latch with raw 720K disk images, and the QICT OS card
- * (1K RAM on $000-$3FF switched by any write cycle to $3FE).
+ * WD1770 + drive latch with raw 720K disk images. The vectors $000-$3FF are
+ * ROM (there is no OS card).
  *
  * usage: qlemu ROM LOADER SCRIPT
  * script commands (one per line, # comments):
  *   disk N FILE [ro]   attach raw 737280 byte image to drive N (0..3)
- *   nocard             no OS card fitted
- *   latch              OS card modified to latch (set, not toggle)
  *   start ADDR         load LOADER at ADDR and CALL it in user mode
  *   run MS             run MS milliseconds of emulated time
  *   wait TEXT MS       run until TEXT is on the screen (fail after MS)
@@ -38,8 +36,6 @@ static uint8_t mem[MEMSZ];
 static uint8_t rom[0xC000];
 static uint8_t tcrom[0x8000];
 static int have_tcrom;
-static uint8_t card[0x400];
-static int card_present = 1, card_latch = 0, card_on = 0;
 static uint64_t base_cycles;
 static int failed = 0;
 static uint8_t font[97 * 9];
@@ -405,7 +401,6 @@ static unsigned rd8(uint32_t a)
 {
     a &= amask;
     if (a >= ramtop) return 0xFF;
-    if (a < 0x400 && card_on) return card[a];
     if (a < 0xC000) return rom[a];
     if (a >= 0x10000 && a < 0x18000 && have_tcrom) return tcrom[a - 0x10000];
     if (a < 0x18000) return 0;
@@ -416,13 +411,6 @@ static unsigned rd8(uint32_t a)
 static void wr8(uint32_t a, unsigned v)
 {
     a &= amask;
-    if (a < 0x400) {
-        int was = card_on;      /* the flip-flop clocks at the end of the cycle */
-        if (card_present && a == 0x3FE)
-            card_on = card_latch ? 1 : !card_on;
-        if (was) card[a] = v;
-        return;
-    }
     if (a < 0x18000) return;
     if (a < 0x20000) { io_write(a, v); return; }
     if (a >= ramtop) return;
@@ -696,7 +684,6 @@ int main(int argc, char **argv)
     m68k_set_cpu_type(M68K_CPU_TYPE_68000);
     m68k_pulse_reset();
     srand(1);
-    for (int i = 0; i < 0x400; i++) card[i] = rand();   /* power-up junk */
 
     FILE *s = fopen(argv[3], "r");
     char line[1024];
@@ -716,8 +703,7 @@ int main(int argc, char **argv)
             FILE *d = fopen(a1, "rb");
             if (d) { if (fread(disk[n], 1, DSKSZ, d) != DSKSZ) printf("short image\n"); fclose(d); }
             disk_ro[n] = !strcmp(ro, "ro");
-        } else if (!strcmp(cmd, "nocard")) card_present = 0;
-        else if (!strcmp(cmd, "tcrom")) {
+        } else if (!strcmp(cmd, "tcrom")) {
             FILE *t = fopen(rest, "rb");
             have_tcrom = t && fread(tcrom, 1, sizeof tcrom, t) > 0;
             if (t) fclose(t);
@@ -728,7 +714,6 @@ int main(int argc, char **argv)
             sscanf(rest, "%d %d", &k, &m);
             push_key(k, m);
         }
-        else if (!strcmp(cmd, "latch")) card_latch = 1;
         else if (!strcmp(cmd, "fdclog")) fdclog = atoi(rest);
         else if (!strcmp(cmd, "bp")) bps[nbps++] = strtoul(rest, 0, 0);
         else if (!strcmp(cmd, "gemdos")) {  /* gemdos TRAP1_ENTRY RTE_ADDR */
@@ -874,10 +859,7 @@ int main(int argc, char **argv)
             fwrite(disk[n], 1, DSKSZ, d);
             fclose(d);
         } else if (!strcmp(cmd, "trace")) trace();
-        else if (!strcmp(cmd, "card")) printf("OS card paged: %d\n", card_on);
-        else if (!strcmp(cmd, "expectcard")) {
-            if (card_on != atoi(rest)) { printf("EXPECT FAILED: OS card paged %d\n", card_on); failed = 1; }
-        } else if (!strcmp(cmd, "expectret")) {
+        else if (!strcmp(cmd, "expectret")) {
             if (last_ret != atoi(rest)) { printf("EXPECT FAILED: loader returned %d\n", last_ret); failed = 1; }
         }
         else { printf("unknown command %s\n", cmd); failed = 1; }

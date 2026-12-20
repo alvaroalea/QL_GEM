@@ -1,6 +1,5 @@
 ; =============================================================================
-; loader.s - QDOS loader for CP/M-68K and GEM (Sinclair QL + Trump Card +
-;            QICT OS card)
+; loader.s - QDOS loader for CP/M-68K and GEM (Sinclair QL + Trump Card)
 ;
 ; From SuperBASIC:   a=RESPR(n): LBYTES flp1_cpm68k_bin,a: CALL a
 ; (the "boot" file on the disk does exactly that)
@@ -13,14 +12,9 @@
 ;     leave at least MIN_TPA for programs. GEM: the RAM disk (C:) goes
 ;     just below the system, only if DISK_TPA is still left after it.
 ;     Not enough RAM: back to BASIC with "out of memory".
-;  3. page in the OS card RAM: save the ROM vectors, write $3FE (toggles the
-;     card's flip-flop), check that $000-$3FF is now RAM, copy the ROM
-;     vectors into it ($3FC-$3FF are never written: any write to $3FE would
-;     toggle the card again). If there is no card, undo and return to BASIC
-;     with "not found".
-;  4. relocate the image (it was built at IMG_BASE) with the table made by
+;  3. relocate the image (it was built at IMG_BASE) with the table made by
 ;     tools/reloc.py
-;  5. copy a small stub to the screen and run it: it stops the hardware,
+;  4. copy a small stub to the screen and run it: it stops the hardware,
 ;     moves the image (and the RAM disk) to their place, clears the
 ;     variables and jumps to the cold start with d6 = lowest address used
 ;     by the system (end of the TPA) and d7 = RAM disk address (0: none).
@@ -42,7 +36,7 @@ IMG_SPAN        equ     CLR_END-IMG_BASE
         org     0                       ; (position independent code)
 
 start:  bra     go
-        dc.b    "Loader for QL+Trump Card+QICT OS card",0
+        dc.b    "Loader for QL+Trump Card",0
         even
 
 go:     movem.l d1-d7/a0-a6,-(sp)
@@ -81,24 +75,7 @@ go:     movem.l d1-d7/a0-a6,-(sp)
 .dok    trap    #0
         or.w    #$0700,sr
 .mok
-        ; ---- 3. OS card
-        bsr     vec_is_ram
-        beq     .paged                  ; already RAM (latch modified card)
-        lea     $0.w,a0                 ; save the ROM vectors
-        lea     vsave(pc),a1
-        move.w  #$3FC/4-1,d0
-.sv     move.l  (a0)+,(a1)+
-        dbra    d0,.sv
-        move.b  d0,OSCARD_TOGGLE.w      ; page the card in
-        bsr     vec_is_ram
-        bne     .nocard
-        lea     vsave(pc),a0            ; ROM vectors into the card RAM,
-        lea     $0.w,a1                 ; so QDOS would still work
-        move.w  #$3FC/4-1,d0
-.rs     move.l  (a0)+,(a1)+
-        dbra    d0,.rs
-.paged
-        ; ---- 4. relocation: + (a4 - IMG_BASE) to every address in the image
+        ; ---- 3. relocation: + (a4 - IMG_BASE) to every address in the image
         move.l  a4,d5
         sub.l   #IMG_BASE,d5
         lea     image(pc),a0
@@ -128,11 +105,6 @@ go:     movem.l d1-d7/a0-a6,-(sp)
         add.l   d5,d4                   ; entry point
         jmp     STUB
 
-.nocard move.b  d0,OSCARD_TOGGLE.w      ; toggle back (original card)
-        move.w  d6,sr                   ; back to the caller's mode and stack
-        movem.l (sp)+,d1-d7/a0-a6
-        moveq   #-7,d0                  ; QDOS "not found"
-        rts
 .nomem  move.w  d6,sr
         movem.l (sp)+,d1-d7/a0-a6
         moveq   #-3,d0                  ; QDOS "out of memory"
@@ -230,11 +202,6 @@ disk_name:
         dc.b    "flp1_gem_rd"
         even
 
-; Z set if $3F0 (vector 252) behaves as RAM
-vec_is_ram:
-        move.l  #$3F0,a0
-        bra     is_ram
-
 ; ---- runs at STUB: a0 = image, a4 = its place, a1 = RAM disk, a3 = its
 ; place (0: none), a2 = end of the variables, d4 = entry, a5 = end of the
 ; TPA. The two moves are done in the order that cannot overwrite a source
@@ -292,8 +259,6 @@ stub:   lea     STUB,sp
 .rts    rts
 stub_end:
 
-        cnop    0,4
-vsave:  ds.b    $3FC
         cnop    0,4
 reltab: incbin  "reloc.bin"
         cnop    0,4

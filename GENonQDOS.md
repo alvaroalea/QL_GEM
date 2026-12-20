@@ -407,11 +407,20 @@ fichero:
    algún manejador) y qué ocurre si un trabajo de usuario toca una dirección
    impar o ejecuta una instrucción privilegiada (¿lo mata QDOS?).
 
-**Fase 1 — Fuera la tarjeta (S).** Borrar del cargador la detección y
+**Fase 1 — Fuera la tarjeta (S). HECHA el 2026-12-20** (ver nota al final de la fase). Borrar del cargador la detección y
 paginación de la tarjeta (`OSCARD_TOGGLE`, `vec_is_ram`, `vsave`), del BIOS
 `vec_init`, de `emu/qlemu.c` (la emulación de la tarjeta) y de los README;
 cambia el título del proyecto. Criterio: el repo ya no contiene `QICT`/`$3FE`
 excepto en el historial.
+
+*Resultado de la fase 1:* quitado de `src/loader.s` (paso de paginación,
+`vec_is_ram`, `vsave`), `src/hw.inc`, `gemsrc/gembios.s` (`vec_init` y el caso
+del vector 255), `emu/qlemu.c` (tarjeta y órdenes `nocard/latch/card/expectcard`),
+`tools/gembuild.py`, `test/sqlux_gem.ini` y los README. Sigue compilando
+(`make`), pero **el sistema GEMDOS antiguo ya no arranca** (sin vectores
+escribibles) y `test/run_tests.sh` falla en todo salvo `gem04_nomem`: es
+esperado hasta la fase 5. `GENonQDOS.md` y `docs/correcciones/` conservan las
+menciones históricas a QICT, y `phase0/` también.
 
 **Fase 2 — Esqueleto de trabajo QDOS (M).** Nuevo `src/qboot.s` (cabecera de
 ejecutable QDOS + cargador): `EXEC_W`, memoria del trabajo/`MT.ALCHP`, imagen

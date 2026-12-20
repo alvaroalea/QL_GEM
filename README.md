@@ -1,4 +1,4 @@
-# GEM para Sinclair QL + Trump Card + tarjeta OS de QICT + ratón QIMI
+# GEM para Sinclair QL + Trump Card + ratón QIMI
 
 [![English](https://img.shields.io/badge/Language-English-blue)](README.en.md)
 [![Español](https://img.shields.io/badge/Language-Español-red)](README.md)
@@ -6,10 +6,13 @@
 Port de GEM (GEMDOS + AES + Desktop, de GEMPORT) a un QL con:
 
 - **Trump Card** (Miracle Systems): RAM de expansión y controladora WD1770.
-- **Tarjeta "OS MODULE ISS.C" de QICT (1984)**, la de este proyecto KiCad:
-  1 KB de RAM que se superpone a $000-$3FF (vectores del 68008) al escribir
-  en $3FE. GEMDOS necesita escribir los vectores de excepción.
 - **Interfaz de ratón QIMI**.
+
+> **Estado (fase 1 de `GENonQDOS.md`):** la tarjeta QICT ya no existe en el
+> código. Sin ella GEMDOS no puede escribir los vectores del 68008 (están en
+> la ROM), así que **el sistema GEMDOS actual no arranca** hasta que el
+> port a QDOS (fases 2-5) lo sustituya. La última versión que funcionaba con
+> la tarjeta está en el historial de git (commit `2453555`).
 
 Proyecto hermano: [`QL_CPM68K`](https://github.com/alvaroalea/QL_CPM68K) (CP/M-68K en la misma máquina; comparten
 cargador y BIOS básica, copiados en `src/`).
@@ -90,7 +93,7 @@ $1BFBE, interrupción externa del ZX8302). Cada paso del ratón es un píxel.
   DESKTOP.APP, etc.).
 - `tools/drilink.py`: enlazador del formato objeto de DRI en Python.
 - `gemsrc/`: BIOS y VDI propios para el QL (ver arriba).
-- `src/loader.s`: cargador QDOS (detecta y pagina la tarjeta OS, mueve la
+- `src/loader.s`: cargador QDOS (mueve la
   imagen a su sitio y arranca); `con.s`, `kbd.s`, `fd.s`: consola, teclado y
   disquete (WD1770).
 - `tools/gembuild.py`: lo une todo. La fuente se extrae de una ROM del QL
@@ -110,7 +113,7 @@ Para probarlo en un emulador se puede usar la rama `devel` de sQLux, en <https:/
 
 `emu/qlemu` es un banco de pruebas propio (núcleo Musashi 68000), no un
 emulador general; emula ROM/RAM del QL, ZX8302, pantalla modo 4, RAM y WD1770
-de la Trump Card, la tarjeta OS y el ratón QIMI. `test/run_tests.sh` comprueba:
+de la Trump Card y el ratón QIMI. `test/run_tests.sh` comprueba:
 
 - GEM (`test/gem01_desktop.txt`, con el ratón QIMI emulado): el Desktop
   arranca, se abre la ventana de C: con doble clic, se lanza COMMAND.PRG, se
@@ -302,7 +305,7 @@ otra repinta esas dos, no las intermedias) y cada primitiva de dibujo fuera del
 ## Pendiente / riesgos en hardware real
 
 - **No se ha probado en un QL real.**
-- Probado en `qlemu` y arrancado en sQLux con Trump Card, tarjeta QICT y
+- Probado en `qlemu` y arrancado en sQLux con Trump Card y
   QIMI emulados; falta probar a mano el ratón en sQLux y en hardware real. No
   hay accesorios de escritorio (DESK*.ACC) ni GDOS (solo la carga de fuentes,
   ver más abajo).

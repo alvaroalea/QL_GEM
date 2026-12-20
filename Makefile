@@ -1,4 +1,4 @@
-# GEM (GEMDOS + AES + Desktop) for the Sinclair QL + Trump Card + QICT OS card
+# GEM (GEMDOS + AES + Desktop) for the Sinclair QL + Trump Card
 #   make        build build/gem_boot.img (QDOS boot disk), gem_sys.img (GEM),
 #               gem_dev.img and gem_dev2.img (C development), gem_extra.img
 #   make dist   copy the disks to dist/

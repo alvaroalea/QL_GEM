@@ -1,4 +1,4 @@
-# GEM for the Sinclair QL + Trump Card + QICT OS card + QIMI mouse
+# GEM for the Sinclair QL + Trump Card + QIMI mouse
 
 [![English](https://img.shields.io/badge/Language-English-blue)](README.en.md)
 [![Español](https://img.shields.io/badge/Language-Español-red)](README.md)
@@ -6,10 +6,13 @@
 A port of GEM (GEMDOS + AES + Desktop, from GEMPORT) to a QL with:
 
 - **Trump Card** (Miracle Systems): expansion RAM and WD1770 controller.
-- **QICT "OS MODULE ISS.C" card (1984)**, the one in this KiCad project:
-  1 KB of RAM overlaid on $000-$3FF (the 68008 vectors) when writing to
-  $3FE. GEMDOS needs to write the exception vectors.
 - **QIMI mouse interface**.
+
+> **Status (phase 1 of `GENonQDOS.md`):** the QICT card is gone from the
+> code. Without it GEMDOS cannot write the 68008 vectors (they are in ROM),
+> so **the current GEMDOS system does not boot** until the QDOS port
+> (phases 2-5) replaces it. The last version that worked with the card is in
+> the git history (commit `2453555`).
 
 Sister project: [`QL_CPM68K`](https://github.com/alvaroalea/QL_CPM68K) (CP/M-68K on the same machine; they share the
 loader and basic BIOS, copied into `src/`).
@@ -89,7 +92,7 @@ $1BFBE, external interrupt of the ZX8302). Each mouse step is one pixel.
   DESKTOP.APP, etc.).
 - `tools/drilink.py`: DRI object format linker in Python.
 - `gemsrc/`: own BIOS and VDI for the QL (see above).
-- `src/loader.s`: QDOS loader (detects and pages in the OS card, moves the
+- `src/loader.s`: QDOS loader (moves the
   image into place and starts it); `con.s`, `kbd.s`, `fd.s`: console,
   keyboard and floppy (WD1770).
 - `tools/gembuild.py`: puts it all together. The font is extracted from a QL
@@ -109,7 +112,7 @@ To try it in an emulator you can use the `devel` branch of sQLux, at <https://gi
 
 `emu/qlemu` is a purpose-built test bench (Musashi 68000 core), not a general
 emulator; it emulates the QL ROM/RAM, ZX8302, mode 4 screen, the Trump Card
-RAM and WD1770, the OS card and the QIMI mouse. `test/run_tests.sh` checks:
+RAM and WD1770 and the QIMI mouse. `test/run_tests.sh` checks:
 
 - GEM (`test/gem01_desktop.txt`, with the emulated QIMI mouse): the Desktop
   starts, the C: window opens with a double click, COMMAND.PRG is launched,
@@ -294,7 +297,7 @@ dropped before calling the VDI.
 ## Pending / risks on real hardware
 
 - **Not tested on a real QL.**
-- Tested in `qlemu` and booted in sQLux with Trump Card, QICT card and QIMI
+- Tested in `qlemu` and booted in sQLux with Trump Card and QIMI
   emulated; the mouse still needs to be tried by hand in sQLux and on real
   hardware. There are no desk accessories (DESK*.ACC) and no GDOS (only the
   font loading, see above).

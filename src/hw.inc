@@ -1,5 +1,5 @@
 ; =============================================================================
-; hw.inc - Sinclair QL + Trump Card + QICT OS card hardware definitions
+; hw.inc - Sinclair QL + Trump Card hardware definitions
 ; =============================================================================
 
 ; ---- ZX8302 peripheral chip (see Minerva inc/pc) ----
@@ -43,9 +43,3 @@ WD_WRITE        equ     $AA             ; P=1 (no precompensation), as Trump Car
 WD_WTRACK       equ     $FA
 WD_FINT         equ     $D0
 WD_E            equ     $04             ; 30 ms head settle on type II/III
-
-; ---- QICT OS card ----
-; Writing a byte to $3FE toggles (original board) / sets (latch mod) the
-; flip-flop that overlays 1 KB of RAM on $000-$3FF. NEVER write to $3FE/$3FF
-; once CP/M runs: exception vector 255 is not usable.
-OSCARD_TOGGLE   equ     $3FE

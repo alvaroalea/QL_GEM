@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 gembuild.py - build GEM (GEMDOS + AES + Desktop) for the Sinclair QL
-              (Trump Card + QICT OS card + QIMI mouse)
+              (Trump Card + QIMI mouse)
 
   1. RAM disk C: (FAT12) with the GEM files (tools/fatimg.py)
   2. link the GEMDOS kernel objects of the GEMPORT kit (gemport/kernel)
@@ -324,11 +324,11 @@ def main():
     print('loader gem_bin: %d bytes' % n)
     boot = os.path.join(BUILD, 'boot')
     with open(boot, 'w', newline='\n') as f:
-        f.write('100 REMark GEM for QL + Trump Card + QICT OS card + QIMI\n')
+        f.write('100 REMark GEM for QL + Trump Card + QIMI\n')
         f.write('110 a=RESPR(%d)\n' % ((n + 1023) & ~1023))
         f.write('120 LBYTES flp1_gem_bin,a\n')
         f.write('130 CALL a\n')
-        f.write('140 PRINT "GEM: QICT OS card not found"\n')
+        f.write('140 PRINT "GEM: could not start"\n')
     run([sys.executable, os.path.join(HERE, 'mkqldisk.py'),
          os.path.join(BUILD, 'gem_boot.img'), 'GEM',
          boot + '=boot', ldr + '=gem_bin', ram + '=gem_rd'])
