@@ -422,12 +422,23 @@ escribibles) y `test/run_tests.sh` falla en todo salvo `gem04_nomem`: es
 esperado hasta la fase 5. `GENonQDOS.md` y `docs/correcciones/` conservan las
 menciones históricas a QICT, y `phase0/` también.
 
-**Fase 2 — Esqueleto de trabajo QDOS (M).** Nuevo `src/qboot.s` (cabecera de
+**Fase 2 — Esqueleto de trabajo QDOS (M). HECHA el 2026-12-20** (ver nota al final). Nuevo `src/qboot.s` (cabecera de
 ejecutable QDOS + cargador): `EXEC_W`, memoria del trabajo/`MT.ALCHP`, imagen
 reubicada con `tools/reloc.py` (ya existe), modo usuario, sin parar el
 hardware, sin stub en pantalla. Salida limpia a BASIC con `MT.FRJOB`. Criterio: arranca, pinta una trama en
 pantalla, espera una tecla (por QDOS) y vuelve a BASIC; 100 ciclos sin fugas
 de memoria (`MT.FREE` igual antes y después).
+
+*Resultado de la fase 2:* `src/qboot.s` (ejecutable QDOS en vasm, sin vectores ni
+traps propios, todo en modo usuario), `src/qdos.inc` (llamadas; los nombres usan
+`_` porque vasm no admite `.` en ellos), `src/qtest.s` (imagen de prueba que
+pinta una trama, con una tabla de punteros que obliga a reubicar) y
+`tools/qbuild.py` (la imagen a tres direcciones -> `reloc.py`, y `build/q/`).
+`test/phase2.py` pasa en **JS y Minerva 1.98**: 100 `EXEC_W` seguidos dejan un
+único valor de `MT.FREE` y una tecla del anfitrión devuelve a BASIC. Límites:
+la imagen es de prueba (aún no es GEM); la prueba de fugas no se ha validado
+provocando una fuga adrede; el `MODE 8: CLS` lo hace el `boot` de BASIC;
+sin probar en hardware real.
 
 **Fase 3 — Plataforma: pantalla, tic, ratón, teclado, reloj (M).** `qpump`
 y los ganchos de la sección 3.3, tabla de teclas reconfigurable (`en`, `es`),

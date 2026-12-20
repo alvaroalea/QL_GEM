@@ -1,0 +1,174 @@
+; =============================================================================
+; qboot.s - QDOS executable that starts the GEM system as a normal job
+;
+; From SuperBASIC:   EXEC_W flp1_qboot
+;
+; No hardware is touched, nothing is stopped, there is no trap/vector. The
+; whole thing runs in user mode as a QDOS job:
+;  1. save the display mode; mode 4; open a 512x256 console and clear it
+;  2. MT_ALCHP a block for the image (+ its variables), copy the image and
+;     relocate it with the table of tools/reloc.py (as the old loader did)
+;  3. call the image (jsr) with a0 = console channel, d3 = key timeout
+;     (-1 = wait for ever); it returns d0 = QDOS error / 0
+;  4. free the block, close the console, restore the mode, MT_FRJOB (self)
+; The screen is not saved: SuperBASIC's windows are redrawn by its MODE/CLS.
+;
+; Position independent. Assembled with -D IMG_BASE, IMG_LEN, IMG_SPAN,
+; IMG_ENTRY (see tools/qbuild.py). With -D QTEST=1 it also records MT_FREE
+; as the name of a file (flp1_fr<hex>) so that a leak shows as many files.
+; =============================================================================
+
+        include "qdos.inc"
+
+        ifnd    QTEST
+QTEST           equ     0
+        endif
+        ifnd    KEY_TIMEOUT
+KEY_TIMEOUT     equ     -1
+        endif
+
+        org     0
+
+start:  bra.s   go
+        dc.l    0
+        dc.w    $4AFB
+        dc.w    5
+        dc.b    "qboot"
+        even
+
+go:     moveq   #MT_INF,d0
+        trap    #1
+        move.l  d1,d7                   ; d7 = our job id
+        ; ---- 1. screen
+        moveq   #MT_DMODE,d0
+        moveq   #-1,d1
+        moveq   #-1,d2
+        trap    #1
+        move.l  d1,d6                   ; d6 = mode, d5 = display
+        move.l  d2,d5
+        moveq   #MT_DMODE,d0
+        moveq   #0,d1                   ; mode 4 (512x256)
+        moveq   #-1,d2
+        trap    #1
+        moveq   #IO_OPEN,d0
+        moveq   #-1,d1
+        moveq   #0,d3
+        lea     conname(pc),a0
+        trap    #2
+        tst.l   d0
+        bne     .restore
+        move.l  a0,a4                   ; a4 = console channel
+        moveq   #SD_CLEAR,d0
+        moveq   #-1,d3
+        trap    #3
+        move.l  a4,a0
+        moveq   #SD_DCUR,d0
+        moveq   #-1,d3
+        trap    #3
+        ; ---- 2. image
+        moveq   #MT_ALCHP,d0
+        move.l  #IMG_SPAN,d1
+        moveq   #-1,d2
+        trap    #1
+        tst.l   d0
+        bne     .close
+        move.l  a0,a5                   ; a5 = block
+        lea     image(pc),a1
+        move.l  #IMG_LEN/4-1,d0
+.cp     move.l  (a1)+,(a0)+
+        dbra    d0,.cp
+        move.l  #(IMG_SPAN-IMG_LEN)/4,d0 ; variables: cleared
+        beq.s   .nz
+        subq.l  #1,d0
+.cz     clr.l   (a0)+
+        dbra    d0,.cz
+.nz     move.l  a5,d4
+        sub.l   #IMG_BASE,d4            ; d4 = relocation distance
+        move.l  a5,a0
+        lea     reltab(pc),a1
+        move.l  (a1)+,d0
+        bra.s   .re
+.rl     moveq   #0,d1
+        move.w  (a1)+,d1
+        bne.s   .rp
+        add.l   #$FFFE,a0               ; long gap
+        bra.s   .re
+.rp     add.l   d1,a0
+        add.l   d4,(a0)
+.re     subq.l  #1,d0
+        bpl.s   .rl
+        ; ---- 3. run
+        move.l  a5,a2
+        add.l   #IMG_ENTRY-IMG_BASE,a2
+        move.l  a4,a0
+        move.l  #KEY_TIMEOUT,d3
+        jsr     (a2)
+        ; ---- 4. leave
+        move.l  a5,a0
+        moveq   #MT_RECHP,d0
+        trap    #1
+.close  move.l  a4,a0
+        moveq   #IO_CLOSE,d0
+        trap    #2
+.restore
+        moveq   #MT_DMODE,d0
+        move.l  d6,d1
+        move.l  d5,d2
+        trap    #1
+        if      QTEST
+        bsr     logfree
+        endif
+        moveq   #MT_FRJOB,d0
+        move.l  d7,d1
+        moveq   #0,d3
+        trap    #1
+.hang   bra.s   .hang                   ; (not reached)
+
+        if      QTEST
+; creates the (empty) file flp1_fr<MT_FREE in hex>; "already exists" is the
+; expected result when nothing has leaked
+logfree:
+        moveq   #MT_FREE,d0
+        trap    #1
+        move.l  d1,d2
+        lea     -24(sp),sp
+        lea     2(sp),a1
+        move.b  #'f',(a1)+
+        move.b  #'l',(a1)+
+        move.b  #'p',(a1)+
+        move.b  #'1',(a1)+
+        move.b  #'_',(a1)+
+        move.b  #'f',(a1)+
+        move.b  #'r',(a1)+
+        moveq   #7,d0
+.h      rol.l   #4,d2
+        move.w  d2,d1
+        and.w   #15,d1
+        add.w   #'0',d1
+        cmp.w   #'9',d1
+        bls.s   .d
+        addq.w  #7,d1
+.d      move.b  d1,(a1)+
+        dbra    d0,.h
+        move.w  #15,(sp)
+        move.l  sp,a0
+        moveq   #IO_OPEN,d0
+        moveq   #-1,d1
+        moveq   #2,d3
+        trap    #2
+        tst.l   d0
+        bne.s   .x
+        moveq   #IO_CLOSE,d0
+        trap    #2
+.x      lea     24(sp),sp
+        rts
+        endif
+
+conname:
+        dc.w    15
+        dc.b    "con_512x256a0x0"
+        even
+        cnop    0,4
+reltab: incbin  "qreloc.bin"
+        cnop    0,4
+image:  incbin  "qimage.bin"
