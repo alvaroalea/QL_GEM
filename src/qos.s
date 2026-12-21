@@ -28,6 +28,7 @@
 ; Registers across QDOS traps: only d4-d7/a4-a6 and memory are safe.
 ; =============================================================================
 
+QOS_DRVSZ       equ     16              ; bytes of each entry of qos_drv: prefix, NUL ended
 QOS_HDR         equ     8               ; heap block header: size, used flag
 QOS_MINHEAP     equ     32*1024
 
@@ -37,21 +38,21 @@ qos_init:
         movem.l d1-d7/a0-a6,-(sp)
         ; ---- default drives
         lea     qos_drv,a0
-        moveq   #16*4/4-1,d0
+        move.w  #QOS_DRVSZ*16/4-1,d0
 .z      clr.l   (a0)+
         dbra    d0,.z
         lea     qos_drv,a0
         move.l  #'FLP1',(a0)
-        move.l  #'FLP2',4(a0)
-        move.l  #'RAM1',8(a0)
-        move.l  #'WIN1',12(a0)
+        move.l  #'FLP2',QOS_DRVSZ(a0)
+        move.l  #'RAM1',2*QOS_DRVSZ(a0)
+        move.l  #'WIN1',3*QOS_DRVSZ(a0)
         bsr     qos_loadcfg
         clr.w   qos_curdrv
         lea     qos_drv,a0
 .cd     tst.b   (a0)
         bne.s   .cdok
         addq.w  #1,qos_curdrv
-        addq.l  #4,a0
+        add.w   #QOS_DRVSZ,a0
         cmp.w   #16,qos_curdrv
         blo.s   .cd
         clr.w   qos_curdrv
@@ -100,7 +101,7 @@ qos_unit:
         cmp.b   #16,d0
         bhs.s   .no
         and.w   #$FF,d0
-        lsl.w   #2,d0
+        lsl.w   #4,d0
         lea     qos_drv,a0
         add.w   d0,a0
         tst.b   (a0)
@@ -163,7 +164,7 @@ qos_loadcfg:
         clr.b   (a0)
         lea     qos_cfg,a0
         lea     qos_drv,a1              ; a string with drives replaces the defaults
-        moveq   #16*4/4-1,d0
+        move.w  #QOS_DRVSZ*16/4-1,d0
 .c      clr.l   (a1)+
         dbra    d0,.c
 .l      move.b  (a0)+,d0
@@ -180,11 +181,11 @@ qos_loadcfg:
         cmp.b   #'=',(a0)
         bne.s   .skip
         and.w   #$FF,d0
-        lsl.w   #2,d0
+        lsl.w   #4,d0
         lea     qos_drv,a1
         add.w   d0,a1
         addq.l  #1,a0
-        moveq   #3,d1
+        moveq   #QOS_DRVSZ-2,d1         ; a prefix such as WIN2_GEM (up to 15 characters)
 .u      move.b  (a0)+,d0
         cmp.b   #' ',d0
         bls.s   .short
@@ -195,6 +196,9 @@ qos_loadcfg:
         dbra    d1,.u
         bra.s   .skip
 .short  subq.l  #1,a0
+        cmp.b   #'_',-1(a1)             ; "WIN2_GEM_" = "WIN2_GEM"
+        bne.s   .skip
+        clr.b   -1(a1)
 .skip   move.b  (a0)+,d0                ; to the next separator
         beq.s   .x
         cmp.b   #' ',d0
@@ -499,18 +503,22 @@ xlate:  moveq   #0,d2
         move.b  d0,d2
         addq.l  #2,a0
 .drv    move.w  d2,d1
-        lsl.w   #2,d1
+        lsl.w   #4,d1
         lea     qos_drv,a1
         add.w   d1,a1
         tst.b   (a1)
         beq     .baddrv
         lea     qos_nm1+2,a2
-        move.b  (a1)+,(a2)+
-        move.b  (a1)+,(a2)+
-        move.b  (a1)+,(a2)+
-        move.b  (a1)+,(a2)+
-        move.b  #'_',(a2)+
-        move.l  a2,a3                   ; a3 = start of what follows the unit
+.pf     move.b  (a1)+,d0
+        beq.s   .pfe
+        move.b  d0,(a2)+
+        bra.s   .pf
+.pfe    move.b  #'_',(a2)+
+        move.l  a2,a3                   ; a3 = start of what follows the unit (the prefix of the drive)
+        lea     qos_nm1+2,a1
+        move.l  a2,d0
+        sub.l   a1,d0
+        move.w  d0,qos_pfl
         move.b  (a0),d0
         cmp.b   #'\',d0
         beq.s   .abs
@@ -864,7 +872,7 @@ qf_frename:
         move.l  2(a6),a0
         bsr     xlate
         tst.l   d0
-        bne.s   .x
+        bne     .x
         lea     qos_nm1,a0              ; keep it: xlate of the new name
         lea     qos_nm2,a1              ; overwrites qos_nm1
         moveq   #64/4-1,d0
@@ -1172,7 +1180,7 @@ qf_dsetdrv:
         cmp.w   #16,d0
         bhs.s   .map
         move.w  d0,d1
-        lsl.w   #2,d1
+        lsl.w   #4,d1
         lea     qos_drv,a0
         tst.b   0(a0,d1.w)
         beq.s   .map
@@ -1183,7 +1191,7 @@ qf_dsetdrv:
 .m      tst.b   (a0)
         beq.s   .n
         bset    d1,d0
-.n      addq.l  #4,a0
+.n      add.w   #QOS_DRVSZ,a0
         addq.w  #1,d1
         cmp.w   #16,d1
         blo.s   .m
@@ -1209,7 +1217,7 @@ qf_dgetpath:
 .g      cmp.w   #16,d0
         bhs.s   .bad
         move.w  d0,d1
-        lsl.w   #2,d1
+        lsl.w   #4,d1
         lea     qos_drv,a0
         tst.b   0(a0,d1.w)
         beq.s   .bad
@@ -1254,8 +1262,9 @@ qf_dsetpath:
         move.b  #'_',(a1)               ; make it "...DIR_"
         addq.w  #1,d0
         move.w  d0,(a0)
-.cl     cmp.w   #5,qos_nm1              ; the root of the unit
-        bls.s   .store
+.cl     move.w  qos_pfl,d0
+        cmp.w   qos_nm1,d0              ; the root of the drive
+        bhs.s   .store
         move.w  d4,-(sp)
         bsr     qos_isdir
         move.w  (sp)+,d4
@@ -1266,10 +1275,11 @@ qf_dsetpath:
         lea     qos_path,a1
         add.w   d0,a1
         move.w  qos_nm1,d0
-        subq.w  #5,d0
+        sub.w   qos_pfl,d0
         cmp.w   #60,d0
         bhi.s   .long
-        lea     qos_nm1+2+5,a0
+        lea     qos_nm1+2,a0
+        add.w   qos_pfl,a0
         tst.w   d0
         beq.s   .term
         subq.w  #1,d0
@@ -1377,18 +1387,22 @@ qf_dfree:
 .d      subq.w  #1,d0
 .g      cmp.w   #16,d0
         bhs     .bad
-        lsl.w   #2,d0
+        lsl.w   #4,d0
         lea     qos_drv,a0
         add.w   d0,a0
         tst.b   (a0)
         beq.s   .bad
-        lea     qos_tmp,a1
-        move.w  #5,(a1)+
-        move.b  (a0)+,(a1)+
-        move.b  (a0)+,(a1)+
-        move.b  (a0)+,(a1)+
-        move.b  (a0)+,(a1)+
-        move.b  #'_',(a1)+
+        lea     qos_tmp+2,a1
+.pf     move.b  (a0)+,d0
+        beq.s   .pfe
+        move.b  d0,(a1)+
+        bra.s   .pf
+.pfe    move.b  #'_',(a1)+
+        lea     qos_tmp,a0
+        move.l  a1,d0
+        sub.l   a0,d0
+        subq.l  #2,d0
+        move.w  d0,(a0)
         moveq   #IO_OPEN,d0
         moveq   #-1,d1
         moveq   #4,d3

@@ -34,6 +34,7 @@ qf_pexec:
 ; the program in a4 runs as a subroutine; the frame (the old context pointer
 ; and the old owner) is what qos_pexit goes back to
 qos_prun:
+        addq.w  #1,qos_depth
         move.l  qos_pctx,-(sp)
         move.l  qos_cur_pd,-(sp)
         move.l  sp,qos_pctx
@@ -53,6 +54,7 @@ qos_pexit:                              ; d0 = exit code
         move.l  (sp)+,d0
         move.l  (sp)+,qos_cur_pd
         move.l  (sp)+,qos_pctx
+        subq.w  #1,qos_depth
         rts                             ; (to the caller of qos_prun)
 
 ; the console of a TOS program (qos.s): "[Press a key]", a key, and the window is closed

@@ -778,6 +778,36 @@ vuelve al Desktop. Cursor en el sondeo de 50 Hz. Arranque con `EXEC` y
 opciones. Otros ratones (Thor, mICE, Q68: `src/drivers` de QMac; QIMSI y QIMI ya van en la fase 3). Hardware
 real.
 
+*Resultado de la fase 9 (2026-12-21)* — `test/phase9.py [js|min] [crash1|crash2|crash3|win|winsub]`:
+- **Ruta de arranque configurable** (petición del usuario: no debe ser `flp1_` fijo). La unidad A: es
+  el prefijo de arranque y se define en un solo sitio, el `boot`: `D$="A=WIN2_GEM,B=FLP1,..."` +
+  `EXEC_W win2_gem_qgem5`. `qos_drv` pasó de 4 a 16 bytes por letra (prefijo QDOS terminado en NUL, hasta 15
+  caracteres: `FLP1`, `WIN1`, `WIN2_GEM`; un `_` final se ignora); `xlate`, `Dsetdrv/Dgetdrv`, `Dsetpath` (`qos_pfl`:
+  la ruta actual es relativa al prefijo), `Dgetpath` y `Dfree` lo usan. `Fsfirst`/`Frename` no cambian: trabajan con el
+  nombre completo y el nombre de la unidad sigue siendo `UUUU_`. La plataforma lee `GEM_MOUSE` y `GEM_KEY` de ese
+  prefijo (`q_cfgname` en `qplat.s`). El título de las ventanas sigue mostrando solo los 4 primeros caracteres.
+- **Imágenes** (`tools/qdisk.py [--boot PREFIJO] [--win MB] [--name N]`, `make ql`): `build/q/gemql.img`
+  (disquete QDOS 720K, `flp1_`), `build/q/gemql_win.win` (disco duro QLWA de 8 MB, `win1_`, creado con `qxltool`; la
+  fecha de datos de `qgem5` sale de su cola `XTcc`). `--boot win2_gem_` mete los ficheros en el directorio `gem` de la imagen,
+  reescribe el `boot` y los iconos/rótulos de unidad de `DESKTOP_INF` (sin A=FLP1 en un disco duro). El `.win` se prueba en sQLux
+  con `DEVICE = win1,imagen.win,qdos-fs` (¡sin el `qdos-fs` es un directorio!) y un `boot` de disquete con `LRUN win1_boot`
+  (la ROM de JS no arranca sola desde `win1`). Arranque comprobado: `win1_` y `win2_gem_`, JS y Minerva.
+- **Excepciones con `MT.TRAPV`** (`qglue.s`): la tabla de las ranuras 0-6 ya existía (fase 5: aparcaba el trabajo);
+  ahora un fallo de una aplicación lanzada por `Pexec(0)` (nivel `qos_depth` >= 2; GEM.PRG es 1) pone el estado
+  de usuario y salta a `q5_rec`, que sobre una pila propia (`q5_estk`) hace `appl_exit` si la aplicación había hecho `appl_init`
+  (`q5_track` vigila los códigos 10 y 19 del AES en `sys_trap2`) y `Pterm(0)` (`qos_pexit`): el `Pexec` del AES vuelve y el
+  Desktop sigue. Un fallo dentro del propio AES (nivel 1 o cerrojo del AES tomado) o un segundo fallo en 300 llamadas
+  aparca el trabajo como antes. `test/prg/crash9.c` (CRASH1/2/3.APP: división por cero, error de dirección,
+  instrucción ilegal): la barra de menús vuelve y el menú Options abre.
+  **Trampas:** (1) `appl_exit` *vuelve* a la aplicación (después hace `Pterm`); (2) un `Pterm(-1)` hace que el AES muestre su
+  aviso «not enough memory…» y ese aviso **no se cierra** (ni con clic ni con Return), y un `form_alert` propio desde la pila de
+  emergencia tampoco (`Q5_ALERT`, desactivado): por eso la recuperación es silenciosa y devuelve 0; (3) `or.b #$20` para pasar
+  a minúsculas rompe el `_` (`$5F` -> `$7F`).
+- **Comprobado a mano** (límite de la fase 7 resuelto): doble clic en NOTEPAD desde el Desktop, *File > Quit* y se vuelve al Desktop.
+- **No hecho:** cursor en el sondeo de 50 Hz (el cursor se mueve en la entrada de cada llamada del VDI/AES, el AES gira todo
+  el tiempo y va bien); arranque con `EXEC` y opciones (la ROM no entrega el texto: se queda `D$`); ratones Thor, mICE y Q68; hardware
+  real (no hay QL a mano); aviso al usuario cuando una aplicación falla (ver trampa 2); `Crawio/Cconout` siguen sin función.
+
 Resumen de tallas: 0 S · 1 S · 2 M · 3 M · 4 L · 5 L · 6 L · 7 M · 8 M · 9 M.
 Lo que da el primer resultado visible es llegar a la fase 5 (Desktop
 funcionando sin tarjeta, GEMDOS ni disco directo) con rutas todavía tipo

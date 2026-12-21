@@ -2,7 +2,13 @@
 """
 qdisk.py - the distribution of GEM on QDOS (GENonQDOS.md, phase 7)
 
-  qdisk.py [--lang en|es] [--out DIR]       needs tools/qbuild.py first
+  qdisk.py [--lang en|es] [--out DIR] [--boot PREFIX] [--win MB]    needs tools/qbuild.py first
+
+--boot PREFIX  where GEM lives: the QDOS prefix of drive A: (default flp1_; win1_; win2_gem_ ...).
+               It is the only place where it is defined: the `boot` file (EXEC_W + D$="A=..."),
+               the drive icons of DESKTOP_INF and (with --win) the names inside the image.
+--win MB       write NAME.win (QLWA, MB megabytes, with qxltool) instead of the floppy NAME.img
+--name NAME    base name of the outputs (default gemql: gemql/ and gemql.img)
 
 Writes, in DIR (build/q by default):
   gemql/        the files of the disk, for sQLux (DEVICE = flp1,<path>/,qdos-like)
@@ -57,8 +63,33 @@ def main():
         i = args.index('--out')
         out = args[i + 1]
         del args[i:i + 2]
+    boot_prefix = 'flp1_'
+    if '--boot' in args:
+        i = args.index('--boot')
+        boot_prefix = args[i + 1].lower()
+        del args[i:i + 2]
+        if not boot_prefix.endswith('_'):
+            boot_prefix += '_'
+    oname = 'gemql'
+    if '--name' in args:
+        i = args.index('--name')
+        oname = args[i + 1]
+        del args[i:i + 2]
+    win_mb = 0
+    if '--win' in args:
+        i = args.index('--win')
+        win_mb = int(args[i + 1])
+        del args[i:i + 2]
+    unit = boot_prefix[:-1].upper()               # "FLP1", "WIN2_GEM"
+    if boot_prefix.startswith('flp'):
+        drives = [('A', unit, '01'), ('B', 'FLP2' if unit == 'FLP1' else 'FLP1', '01'),
+                  ('C', 'RAM1', '00'), ('D', 'WIN1', '00')]
+        dstr = ''
+    else:
+        drives = [('A', unit, '00'), ('B', 'FLP1', '01'), ('C', 'RAM1', '00'), ('D', 'FLP2', '01')]
+        dstr = 'D$="A=%s,B=FLP1,C=RAM1,D=FLP2": ' % unit
     gem = os.path.join(ROOT, 'gemport', 'gem')
-    d = os.path.join(out, 'gemql')
+    d = os.path.join(out, oname)
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(d)
     files = []          # (host path, qdos name)
@@ -71,7 +102,7 @@ def main():
             open(dst, 'wb').write(data)
         files.append((dst, name))
 
-    add(None, 'boot', b'10 EXEC_W flp1_qgem5\n20 MODE 8: CLS\n')
+    add(None, 'boot', ('10 %sEXEC_W %sqgem5\n20 MODE 8: CLS\n' % (dstr, boot_prefix)).encode())
     add(os.path.join(out, 'qgem5'), 'qgem5')
     add(os.path.join(out, 'GEM.PRG'), 'GEM_PRG')
     add(os.path.join(gem, 'GEM.RSC'), 'GEM_RSC')
@@ -91,7 +122,7 @@ def main():
         for g, nm in APPS:
             tmp = os.path.join(out, nm)
             subprocess.run([sys.executable, os.path.join(HERE, 'mkgame.py'), g, tmp, lang, '--qdos'],
-                           check=True, stdout=subprocess.DEVNULL)
+                           check=True, stdout=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
             add(tmp, nm)
             built.append(nm)
     else:
@@ -138,7 +169,9 @@ def main():
 
     # DESKTOP_INF: the base one + the apps that were built
     base = open(os.path.join(ROOT, 'gemsrc', 'DESKTOP_QL.INF'), 'rb').read().split(b'\r\n')
-    keep = [l for l in base if l and not l.startswith(b'#G 0F 28')]
+    keep = [l for l in base if l and not l.startswith(b'#G 0F 28') and not l.startswith(b'#M ')]
+    mlines = [('#M 00 %02X %s FF %s %s@ @ ' % (k, ic, ltr, lab)).encode() for k, (ltr, lab, ic) in enumerate(drives)]
+    keep = keep[:5] + mlines + keep[5:]
     tail = [l for l in keep if l.startswith(b'#G 12 23')]
     keep = [l for l in keep if not l.startswith(b'#G 12 23')]
     apps = [INF_APPS[n].encode('latin1') for n in built]
@@ -154,8 +187,26 @@ def main():
             args.append('%s=%s:exec=%d' % (os.path.join(out, 'qgem5.raw'), name, exec_space(dst)))
         else:
             args.append('%s=%s' % (dst, name))
-    img = os.path.join(out, 'gemql.img')
-    subprocess.run([sys.executable, os.path.join(HERE, 'mkqldisk.py'), img, 'GEMQL'] + args, check=True)
+    img = os.path.join(out, oname + '.img')
+    if not win_mb:
+        subprocess.run([sys.executable, os.path.join(HERE, 'mkqldisk.py'), img, 'GEMQL'] + args, check=True)
+
+    if win_mb:
+        # the hard disk image (QLWA, as QXL.WIN: sQLux, QL emulators, Q68/QL-SD via qxltool/qltools).
+        # The files go under the subdirectory of the boot prefix, if it has one (win2_gem_ -> gem_NAME)
+        sub = boot_prefix.split('_', 1)[1] if '_' in boot_prefix[:-1] else ''
+        win = os.path.join(out, oname + '.win')
+        if os.path.exists(win):
+            os.remove(win)
+        subprocess.run(['qxltool', '-w', win, str(win_mb), 'GEMQL'], check=True, stdout=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+        cmds = []
+        if sub:
+            cmds.append('mkdir ' + sub.rstrip('_'))
+        for dst, name in files:
+            if name == DATASPACE_FILE:                # the XTcc trailer of the file gives the data space
+                dst = os.path.join(d, name)   # (already)
+            cmds.append('wr %s %s%s' % (dst, sub, name))
+        subprocess.run(['qxltool', '-w', '-c', ';'.join(cmds), win], check=True, stdout=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
 
 
 def exec_space(path):

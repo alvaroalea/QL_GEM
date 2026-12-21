@@ -61,6 +61,8 @@ q_firstkey      rs.w    1
 q_lastkey       rs.w    1
 q_kbuf          rs.w    16
 q_kbuf2         rs.b    516
+q_pname         rs.b    64
+qos_drv         rs.b    16              ; (phase 3 has no QOS: no drive A, flp1)
 t_contrl        rs.w    16
 t_intin         rs.w    128
 t_ptsin         rs.w    64

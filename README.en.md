@@ -17,20 +17,33 @@ Sister project: [`QL_CPM68K`](https://github.com/alvaroalea/QL_CPM68K).
 
 ## Usage
 
-    make ql        # build/q/gemql/ (the files, FLP1_ for sQLux) and
-                   # build/q/gemql.img (720K QDOS floppy)
+    make ql        # build/q/gemql/ (the files, FLP1_ for sQLux),
+                   # build/q/gemql.img (720K QDOS floppy) and
+                   # build/q/gemql_win.win (8 MB QLWA hard disk, boot win1_)
 
 With the disk in `FLP1_`, `boot` runs `EXEC_W flp1_qgem5`, the Desktop
-appears and, on exit, SuperBASIC comes back. To build you need python3, vasm
+appears and, on exit, SuperBASIC comes back. With the `.win` (as `WIN1_`) start
+with `LRUN win1_boot`.
+
+**The boot path** (where `qgem5`, `GEM_PRG`, the `.RSC`, the fonts, `GEM_MOUSE`,
+`GEM_KEY`... are) is drive **A:** and it is defined in one place: `boot`
+(`D$="A=WIN2_GEM,..."` and `EXEC_W win2_gem_qgem5`). `tools/qdisk.py --boot
+win2_gem_ --win 8 --name gemql_gem` makes a disk for another path (`flp1_`,
+`win1_`, `win2_gem_`...; up to 15 characters after `D$="A=`, e.g. a
+subdirectory): it rewrites `boot`, the drive icons of the Desktop and the names
+inside the image. An application that fails (divide by zero, address error,
+illegal instruction) is caught by `MT.TRAPV`: it is removed from the AES and the
+Desktop goes on. To build you need python3, vasm
 (`vasmm68k_mot`), a QL ROM (`QLROM`, Minerva 1.98 by default; only its
 character font is extracted) and, for the C programs, `qcc` (xtc68).
 
 - **Memory:** 640K minimum; tested with 640K, 768K and 4M.
 - **Drives:** inside GEM paths are `A:\DIR\NAME.EXT`; QOS translates them to
   QDOS (`FLP1_DIR_NAME_EXT`). Default A=FLP1, B=FLP2, C=RAM1, D=WIN1; the
-  SuperBASIC variable `D$` changes them (`D$="A=FLP1,G=RAM1"`). Names up to
+  SuperBASIC variable `D$` changes them (`D$="A=FLP1,G=RAM1"`); each drive is a QDOS
+  prefix of up to 15 characters (`WIN2_GEM` = the `gem` subdirectory of `WIN2_`). Names up to
   36 characters; the extension is what follows the last `_`.
-- **Mouse:** it cannot be detected. The file **`flp1_GEM_MOUSE`** says which
+- **Mouse:** it cannot be detected. The file **`GEM_MOUSE`** of drive A: (`flp1_GEM_MOUSE`, `win1_GEM_MOUSE`...) says which
   one: `QIMSI`, `QIMI` or `KEYS`. With no file (or `KEYS`) the keyboard is
   used: Ctrl+cursors move the pointer (8 pixels, 2 with Shift), Ctrl+Return
   clicks and Ctrl+D double clicks.

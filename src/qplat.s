@@ -441,6 +441,7 @@ mouse_cfg:
         moveq   #-1,d1
         moveq   #1,d3                   ; old file
         lea     q_mousename(pc),a0
+        bsr     q_cfgname
         trap    #2
         tst.l   d0
         bne.s   .x
@@ -467,9 +468,41 @@ mouse_cfg:
         movem.l (sp)+,d1-d7/a0-a6
         rts
 q_mousename:
-        dc.w    14
-        dc.b    "flp1_GEM_MOUSE"
+        dc.b    "GEM_MOUSE",0
         even
+
+; a0 = a file name of the boot path (C string, no drive) -> a0 = QL string in q_pname:
+; the prefix of drive A: (flp1, win2_gem, ... lower case; default flp1) + "_" + the name
+q_cfgname:
+        movem.l d0/a1-a2,-(sp)
+        lea     q_pname+2,a1
+        lea     qos_drv,a2
+        tst.b   (a2)
+        bne.s   .p
+        move.l  #'FLP1',q_pname+2       ; (no drive A: the default)
+        addq.l  #4,a1
+        bra.s   .u
+.p      move.b  (a2)+,d0
+        beq.s   .u
+        cmp.b   #'A',d0                 ; lower case (only the letters)
+        blo.s   .lc
+        cmp.b   #'Z',d0
+        bhi.s   .lc
+        or.b    #$20,d0
+.lc
+        move.b  d0,(a1)+
+        bra.s   .p
+.u      move.b  #'_',(a1)+
+.n      move.b  (a0)+,(a1)+
+        bne.s   .n
+        subq.l  #1,a1
+        lea     q_pname,a0
+        move.l  a1,d0
+        sub.l   a0,d0
+        subq.l  #2,d0
+        move.w  d0,(a0)
+        movem.l (sp)+,d0/a1-a2
+        rts
 
 ; the table of the file flp1_GEM_KEY, if there is one (516 bytes: GKY1 +
 ; 256 words); else the one built into the image stays
@@ -479,6 +512,7 @@ key_load:
         moveq   #-1,d1
         moveq   #1,d3                   ; old file
         lea     q_keyname(pc),a0
+        bsr     q_cfgname
         trap    #2
         tst.l   d0
         bne.s   .x
@@ -503,8 +537,7 @@ key_load:
 .x      movem.l (sp)+,d0-d7/a0-a6
         rts
 q_keyname:
-        dc.w    12
-        dc.b    "flp1_GEM_KEY"
+        dc.b    "GEM_KEY",0
         even
 
 ; ---- clock: MT.RCLCK -> DOS date/time (d0 = date << 16 | time), see qutil.s

@@ -67,15 +67,26 @@ q_firstkey      rs.w    1
 q_lastkey       rs.w    1
 q_kbuf          rs.w    16
 q_kbuf2         rs.b    516
+q_pname         rs.b    64
 vdistk          rs.b    VDISTK_SIZE
 q5_inpump       rs.b    1
-                rs.b    1
+q5_appl         rs.b    1
 q5_exv         rs.w    1
 q5_exfs         rs.w    1
 q5_exf          rs.b    16
 q5_exr          rs.b    64
 q5_exu          rs.l    1
 q5_extab        rs.b    32
+q5_norec        rs.w    1               ; >0: a program fault was recovered recently (a new one parks the job)
+q5_estk         rs.b    768             ; emergency stack of the recovery
+q5_estk_end     rs.w    1
+q5_pb           rs.l    6               ; AES parameter block of the recovery calls
+q5_ctl          rs.w    5
+q5_glb          rs.w    16
+q5_ii           rs.w    4
+q5_io           rs.w    4
+q5_ai           rs.l    2
+q5_ao           rs.l    2
 qos_trp         rs.w    1
 qos_trb         rs.b    256
 q5_ring         rs.w    1

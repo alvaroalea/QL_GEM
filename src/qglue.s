@@ -40,6 +40,7 @@ sys_trap2:
         beq.s   .aes
         rts
 .aes:   bsr     q5_log
+        bsr     q5_track
         bsr     q5_pump
         move.l  qsys_tab+12,a0
         jmp     (a0)
@@ -57,6 +58,24 @@ sys_trap2:
         rts
 .on:    bra     gsx_vdi
 
+; appl_init (10) / appl_exit (19) of a program run by Pexec(0): q5_appl says that it is in the AES
+q5_track:
+        movem.l d0/a0,-(sp)
+        cmp.w   #2,qos_depth
+        blo.s   .x
+        move.l  d1,a0
+        move.l  (a0),a0
+        move.w  (a0),d0
+        cmp.w   #10,d0
+        bne.s   .e
+        st      q5_appl
+        bra.s   .x
+.e:     cmp.w   #19,d0
+        bne.s   .x
+        clr.b   q5_appl
+.x:     movem.l (sp)+,d0/a0
+        rts
+
 ; (debugging) ring of the last 16 calls: function.w, opcode.w
 q5_log: movem.l d0/d2/a0-a1,-(sp)
         move.w  q5_ring,d2
@@ -73,6 +92,10 @@ q5_log: movem.l d0/d2/a0-a1,-(sp)
 
 q5_pump:
         movem.l d0/a0,-(sp)
+        tst.w   q5_norec                ; (a recovered fault is forgotten after 300 calls)
+        beq.s   .nr
+        subq.w  #1,q5_norec
+.nr:
         tst.b   q5_inpump
         bne.s   .x
         tst.l   user_tim                ; (the VDI is not open yet: no hooks)
@@ -117,9 +140,70 @@ q5_exh: movem.l d0-d7/a0-a6,q5_exr
 .c:     move.b  (a0)+,(a2)+
         dbra    d1,.c
         lea     0(sp,d0.l),sp           ; (an address error has 8 more bytes)
-        clr.w   (sp)
+        clr.w   (sp)                    ; back in user mode, at the recovery (or parked)
         move.l  #q5_dead,2(sp)
-        rte
+        tst.w   q5_norec
+        bne.s   .go                     ; a fault while recovering from another: park
+        cmp.w   #2,qos_depth
+        blo.s   .go                     ; GEM.PRG itself (the AES): nothing to save
+        move.l  qsys_tab+8,d0           ; the AES lock word must be free (else the AES failed)
+        beq.s   .ok
+        move.l  d0,a0
+        tst.w   (a0)
+        bne.s   .go
+.ok:    move.l  #q5_rec,2(sp)           ; a program run by Pexec(0) (a Desktop application)
+        move.w  #300,q5_norec
+.go:    rte
+
+; A program run by Pexec(0) faulted (the exception left us in user mode, its stack may be
+; anything). If it was in the AES (it called appl_init and not yet appl_exit): a form_alert
+; and appl_exit, as the program would have done; then Pterm(-1): the Pexec(0) of the AES
+; returns an error and the Desktop goes on.
+q5_rec:
+        lea     q5_estk_end,sp
+        tst.b   q5_appl
+        beq.s   .px
+        clr.b   q5_appl
+        lea     q5_pb,a0
+        lea     q5_ctl,a1
+        move.l  a1,(a0)
+        lea     q5_glb,a1
+        move.l  a1,4(a0)
+        lea     q5_ii,a1
+        move.l  a1,8(a0)
+        lea     q5_io,a1
+        move.l  a1,12(a0)
+        lea     q5_ai,a1
+        move.l  a1,16(a0)
+        lea     q5_ao,a1
+        move.l  a1,20(a0)
+        lea     q5_ctl,a1               ; form_alert(1, text)
+        move.w  #52,(a1)+
+        move.w  #1,(a1)+
+        move.w  #1,(a1)+
+        move.w  #1,(a1)+
+        clr.w   (a1)
+        move.w  #1,q5_ii
+        lea     q5_altxt(pc),a1
+        move.l  a1,q5_ai
+        ifd     Q5_ALERT
+        bsr.s   q5_aes
+        endif
+        lea     q5_ctl,a1               ; appl_exit()
+        move.w  #19,(a1)+
+        clr.w   (a1)+
+        move.w  #1,(a1)+
+        clr.w   (a1)+
+        clr.w   (a1)
+        bsr.s   q5_aes
+.px:    moveq   #0,d0
+        bra     qos_pexit
+q5_aes: move.l  #q5_pb,d1
+        move.w  #$C8,d0
+        bra     sys_trap2
+q5_altxt:
+        dc.b    "[3][The program failed|and was ended.][ OK ]",0
+        even
 q5_dead:
         moveq   #MT_SUSJB,d0
         moveq   #-1,d1

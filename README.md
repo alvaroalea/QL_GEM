@@ -16,20 +16,33 @@ Proyecto hermano: [`QL_CPM68K`](https://github.com/alvaroalea/QL_CPM68K).
 
 ## Uso
 
-    make ql        # build/q/gemql/ (los ficheros, FLP1_ para sQLux) y
-                   # build/q/gemql.img (disquete QDOS de 720K)
+    make ql        # build/q/gemql/ (los ficheros, FLP1_ para sQLux),
+                   # build/q/gemql.img (disquete QDOS de 720K) y
+                   # build/q/gemql_win.win (disco duro QLWA de 8 MB, arranque win1_)
 
 Con el disco en `FLP1_`, el `boot` ejecuta `EXEC_W flp1_qgem5`, aparece el
-Desktop y, al salir, vuelve SuperBASIC. Requisitos para construir: python3,
+Desktop y, al salir, vuelve SuperBASIC. Con el `.win` (en `WIN1_`) se arranca
+con `LRUN win1_boot`.
+
+**La ruta de arranque** (dónde están `qgem5`, `GEM_PRG`, los `.RSC`, las fuentes,
+`GEM_MOUSE`, `GEM_KEY`...) es la unidad **A:** y se define en un solo sitio: el
+`boot` (`D$="A=WIN2_GEM,..."` y `EXEC_W win2_gem_qgem5`). `tools/qdisk.py --boot
+win2_gem_ --win 8 --name gemql_gem` genera un disco para otra ruta (`flp1_`,
+`win1_`, `win2_gem_`...; hasta 15 caracteres tras `D$="A=`, p. ej. un
+subdirectorio): reescribe el `boot`, los iconos de unidad del Desktop y los
+nombres dentro de la imagen. Una aplicación que falla (división por cero, error de
+dirección, instrucción ilegal) la atrapa `MT.TRAPV`: se da de baja en el AES y
+se vuelve al Desktop. Requisitos para construir: python3,
 vasm (`vasmm68k_mot`) y una ROM del QL (`QLROM`, por defecto Minerva 1.98; solo
 se extrae su fuente de caracteres) y, para los programas en C, `qcc` (xtc68).
 
 - **Memoria:** 640K mínimo, comprobado con 640K, 768K y 4M.
 - **Unidades:** dentro de GEM las rutas son `A:\DIR\NOMBRE.EXT`; QOS las traduce
   a QDOS (`FLP1_DIR_NOMBRE_EXT`). Por defecto A=FLP1, B=FLP2, C=RAM1, D=WIN1;
-  la variable de SuperBASIC `D$` las cambia (`D$="A=FLP1,G=RAM1"`). Nombres de
+  la variable de SuperBASIC `D$` las cambia (`D$="A=FLP1,G=RAM1"`); cada unidad es un
+  prefijo QDOS de hasta 15 caracteres (`WIN2_GEM` = subdirectorio `gem` de `WIN2_`). Nombres de
   hasta 36 caracteres; la extensión es lo que sigue al último `_`.
-- **Ratón:** no se puede detectar. El fichero **`flp1_GEM_MOUSE`** dice cuál:
+- **Ratón:** no se puede detectar. El fichero **`GEM_MOUSE`** de la unidad A: (`flp1_GEM_MOUSE`, `win1_GEM_MOUSE`...) dice cuál:
   `QIMSI`, `QIMI` o `KEYS`. Sin fichero (o con `KEYS`) se usa el teclado:
   Ctrl+cursores mueven el puntero (8 píxeles, con Mayúsculas 2), Ctrl+Return
   hace clic y Ctrl+D doble clic.

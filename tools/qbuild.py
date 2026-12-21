@@ -119,6 +119,9 @@ def main():
                         os.path.join(out, n.upper() + '.PRG'), '--tmp', out], check=True)
     subprocess.run([sys.executable, os.path.join(common.HERE, 'mkgem.py'), '-o', os.path.join(out, 'QUITAPP.APP'),
                     os.path.join(common.ROOT, 'test', 'prg', 'quitapp.c')], check=True)
+    for k in (1, 2, 3):                    # phase 9: applications that fail (divide, address error, illegal)
+        subprocess.run([sys.executable, os.path.join(common.HERE, 'mkgem.py'), '-o', os.path.join(out, 'CRASH%d.APP' % k),
+                        '-D', 'CRASH=%d' % k, os.path.join(common.ROOT, 'test', 'prg', 'crash9.c')], check=True)
     q4 = {'Q4DRV': ord(os.environ.get('Q4DRV', 'A'))}
     if 'Q4MASK' in os.environ:
         q4['Q4MASK'] = int(os.environ['Q4MASK'])
