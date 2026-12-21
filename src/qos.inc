@@ -19,3 +19,7 @@ qos_defdta      rs.b    44
 qos_cfg         rs.b    512
 qos_curtab      rs.l    1               ; (Fsfirst: entry of qos_dtab in use)
 qos_lerr        rs.l    1
+qos_cur_pd      rs.l    1               ; basepage of the running program (0: none)
+qos_pctx        rs.l    1               ; frame of the innermost Pexec(0)
+qos_systab      rs.l    1               ; the system table the basepages point to
+qos_noenv       rs.l    1

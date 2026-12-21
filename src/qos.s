@@ -17,7 +17,7 @@
 ;   drives   Dsetdrv $0E Dgetdrv $19 Dfree $36 Dcreate $39 Ddelete $3A
 ;            Dsetpath $3B Dgetpath $47
 ;   others   Super $20 (always "user"), Cconout/Cprnout/Crawio (nothing),
-;            Pexec $4B / Pterm $4C / Pterm0 $00: phase 5 (error for now)
+;            Pexec $4B (modes 0 and 3) / Pterm $4C / Pterm0 $00: qpexec.s
 ;
 ; Names (stage "a" of section 4): GEMDOS paths X:\DIR\NAME.EXT become QDOS
 ; names UUUU_DIR_NAME_EXT; the unit of each drive letter is in the table
@@ -213,7 +213,7 @@ QF      macro
         dc.w    \1,\2-qos_fntab
         endm
 qos_fntab:
-        QF      $00,qf_pterm
+        QF      $00,qf_pterm0
         QF      $02,qf_none
         QF      $05,qf_none
         QF      $06,qf_none
@@ -237,7 +237,7 @@ qos_fntab:
         QF      $48,qf_malloc
         QF      $49,qf_mfree
         QF      $4A,qf_mshrink
-        QF      $4B,qf_pterm
+        QF      $4B,qf_pexec
         QF      $4C,qf_pterm
         QF      $4E,qf_fsfirst
         QF      $4F,qf_fsnext
@@ -247,9 +247,6 @@ qos_fntab:
 
 qf_none:
         moveq   #0,d0
-        rts
-qf_pterm:                               ; Pexec/Pterm: phase 5
-        moveq   #E_INVFN,d0
         rts
 qf_super:                               ; there is no supervisor: always "user"
         moveq   #0,d0
@@ -322,7 +319,10 @@ qf_malloc:
         lea     0(a0,d1.l),a2
         move.l  d2,(a2)
         clr.l   4(a2)
-.take   move.l  #1,4(a0)
+.take   move.l  qos_cur_pd,d0           ; the owner (1 if none)
+        bne.s   .own
+        moveq   #1,d0
+.own    move.l  d0,4(a0)
         lea     QOS_HDR(a0),a0
         move.l  a0,d0
         rts
@@ -1500,3 +1500,5 @@ qos_wmatch:
         rts
 .no     moveq   #1,d0
         rts
+
+        include "qpexec.s"

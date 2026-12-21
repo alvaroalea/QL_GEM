@@ -553,13 +553,44 @@ Límites: sin hardware real; nombres que no caben en 8+3 invisibles hasta la
 fase 6; no se crean directorios; `Fattrib`/`Fdatime` de escritura sin efecto;
 `Dfree` supone sectores de 512 y 1 sector por cluster.
 
-**Fase 5 — AES y VDI en modo usuario (L).** Retirar `RWA/SUP/MEM/FS/CON/TIME`
+**Fase 5 — AES y VDI en modo usuario (L). HECHA el 2026-12-21** (ver nota al final de la fase). Retirar `RWA/SUP/MEM/FS/CON/TIME`
 del enlace (`tools/gembuild.py`); parchear en `gem.s`: `_gemdos`/`___BDOS`
 → `jsr` a la tabla, `Setexc`, `_cli/_sti/_hcli/_hsti`, despachador y
 `_gotopgm` como coroutines, cambio de pila en las entradas. Mismo trabajo en
 `desktop.s` (y el arranque de apps). `Pexec`/`Pterm` y el cargador `.PRG`.
 Criterio: arranca GEM.PRG, el AES inicia y muestra el Desktop con el fondo,
 sin rutas nuevas todavía (`C:`..).
+
+*Nota de la fase 5 (HECHA el 2026-12-21).* `test/phase5.py` arranca `qgem5` con
+EXEC_W: GEM.PRG (el AES) y DESKTOP.APP, parcheados en tiempo de build, pintan el
+Desktop (fondo, menú, iconos FLP1/FLP2/RAM DISK/papelera) y responden al ratón
+(el menú Desk se despliega, un doble clic selecciona un icono). PASS en JS y
+Minerva 1.98. Regresión: fase 3 (17 PASS) y fase 4 (101 PASS, o 103 con
+`Q4PARAM=1` en el build) sin fallos en ambas ROM. Cómo está hecho:
+- `tools/qpatch.py` parchea `gem.s`/`desktop.s` sin tocar los originales
+  (`make dri-check` sigue vigente): `trap #1` y `trap #2` pasan a `jsr` a través
+  de la tabla del sistema en `basepage+$30` (`qsys_tab`, `src/qglue.s`);
+  `_cli/_sti` manejan una palabra `_lock`; el despachador, `_savesta`,
+  `_switcht`, `_psetup` y `_gotopgm` son corrutinas (`rte` → `rts`); se quitan
+  el test de 68010, `Super` y `Setexc`.
+- `src/qpexec.s`: `Pexec` modos 0 y 3, `Pterm`, cargador `.PRG` con reubicación
+  DRI, TPA = mayor bloque libre, dueño de cada bloque = su basepage.
+- VDI y AES comparten el trabajo QDOS; `sys_trap2` ($73) cambia a una pila propia
+  de 8K y bombea la plataforma (`qpump`), salvo dentro de una sección crítica
+  del AES o con reentrada.
+- Excepciones del propio trabajo: `MT.TRAPV` con ranuras 0-6 (`q5_exh`), el
+  trabajo queda aparcado en `q5_dead` y deja el marco en `q5_exf` (adelanto de
+  la fase 9).
+Lecciones: (1) el VDI de `qplat` no debe llamar a los hooks del AES antes de
+abrir la estación de trabajo (`user_tim` a cero); (2) el `trap #2` de `_gsx2` llevaba un comentario tras el operando y el parche no lo encontraba: quedaba un `trap #2` real, que en la ROM no apunta a nada nuestro; además, un código de `qglue.s` en dirección impar daba un error de dirección en `sys_trap2` (se arregló con `even`); (3) sin hooks de excepción, la ROM reintenta la
+instrucción para siempre y parece un cuelgue; (4) `qboot` perdía la última
+palabra de la imagen si su longitud no era múltiplo de 4.
+Límites: sin fuentes `.FNT`, `ASSIGN.SYS` ni `WALLPAPR.DAT` en la prueba; `Crawio`,
+`Cconout` y `Cprnout` son `qf_none`; no se ha probado lanzar una aplicación
+desde el Desktop (`_dos_exec`), ni cerrar GEM; el AES gira en `_schedule` con la
+CPU al máximo; la pila del kernel de cada proceso AES es de ~1,8 KB; queda un
+anillo de depuración de 16 llamadas (`q5_ring`) en `qglue.s`. Rutas todavía
+`A:\`.
 
 **Fase 6 — Rutas y unidades de verdad (L).** Auditoría de la sección 6 y
 cambios (4b): nombres de 4 caracteres y `_`, anchos de campo a 36, iconos de

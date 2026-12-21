@@ -50,6 +50,7 @@ E_NHNDL         equ     -35
 E_ACCDN         equ     -36
 E_IHNDL         equ     -37
 E_NSMEM         equ     -39
+E_PLFMT         equ     -66
 E_IMBA          equ     -40
 E_DRIVE         equ     -46
 E_NMFIL         equ     -49

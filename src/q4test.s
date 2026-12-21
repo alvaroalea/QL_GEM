@@ -5,7 +5,7 @@
 ; In: a0 = console channel (unused). Out: d0 = 0.
 ; =============================================================================
         ifnd    Q4MASK
-Q4MASK          equ     31              ; bit n-1: run test group n (memory, files, search, drives, errors)
+Q4MASK          equ     63              ; bit n-1: run test group n (memory, files, search, drives, errors, pexec)
         endif
         ifnd    Q4DRV
 Q4DRV           equ     'A'
@@ -51,6 +51,16 @@ GD_WLL  macro                           ; fn, word, long, long
         move.w  #\1,-(sp)
         jsr     qos_call
         lea     12(sp),sp
+        endm
+
+GD_WLLL macro                          ; fn, word, long, long, long
+        move.l  \5,-(sp)
+        move.l  \4,-(sp)
+        move.l  \3,-(sp)
+        move.w  \2,-(sp)
+        move.w  #\1,-(sp)
+        jsr     qos_call
+        lea     16(sp),sp
         endm
 
 ; ---- expectations: bsr t_xxx, then inline data
@@ -253,6 +263,13 @@ p_newdir: dc.b  Q4DRV,":\newdir",0
 p_nsub: dc.b    Q4DRV,":\games\nsub",0
 p_nsubf: dc.b   Q4DRV,":\games\nsub\f.txt",0
 p_dir:  dc.b    Q4DRV,":\GAMES",0
+p_hello:dc.b    Q4DRV,":\HELLO5.PRG",0
+p_hout: dc.b    Q4DRV,":\HELLO5.OUT",0
+s_cmd:  dc.b    3,"abc",0
+        even
+p_pongp:dc.b    Q4DRV,":\games\pong.prg",0
+q_systab:
+        dc.l    qos_call
 s_digits: dc.b  "0123456789",0
 s_gp:   dc.b    "\games",0
 s_gps:  dc.b    "\GAMES\SUB",0
@@ -311,6 +328,9 @@ q4_main:
         endif
         if      (Q4MASK>>4)&1
         bsr     t_errors
+        endif
+        if      (Q4MASK>>5)&1
+        bsr     t_pexec
         endif
         endif
         move.w  t_nfail,d0
@@ -650,8 +670,8 @@ t_search:
         moveq   #0,d1
         bsr     t_count
         bsr     t_eq
-        dc.l    1
-        dc.b    "*.PRG finds TWO (1)",0
+        dc.l    2
+        dc.b    "*.PRG finds TWO and HELLO5 (2)",0
         even
         lea     p_qne(pc),a0
         moveq   #0,d1
@@ -973,3 +993,113 @@ t_errors:
         addq.w  #1,t_j
         bra.s   .cl2
 .z      rts
+
+; ------------------------------------------------------------------ pexec
+t_pexec:
+        move.l  #q_systab,qos_systab
+        GD_L    $48,#-1
+        move.l  d0,t_largest
+        ; mode 3: load only
+        GD_WLLL $4B,#3,#p_hello,#s_cmd,#0
+        move.l  d0,t_a
+        bsr     t_ge
+        dc.l    $1000
+        dc.b    "Pexec(3) returns a basepage",0
+        even
+        move.l  t_a,a0
+        move.l  8(a0),d0
+        sub.l   t_a,d0
+        bsr     t_eq
+        dc.l    $100
+        dc.b    "basepage: tbase = base + $100",0
+        even
+        move.l  t_a,a0
+        move.l  $C(a0),d0
+        bsr     t_eq
+        dc.l    $94
+        dc.b    "basepage: text length from the header",0
+        even
+        move.l  t_a,a0
+        move.l  $30(a0),d0
+        bsr     t_eq
+        dc.l    q_systab
+        dc.b    "basepage: system table at +$30",0
+        even
+        move.l  t_a,a0
+        move.b  $80(a0),d0
+        ext.w   d0
+        ext.l   d0
+        bsr     t_eq
+        dc.l    3
+        dc.b    "basepage: command line length",0
+        even
+        move.l  t_a,a0
+        move.l  8(a0),a1
+        move.l  $90(a1),d0              ; the relocated long (chk)
+        lea     $80(a1),a2              ; (fname)
+        sub.l   a2,d0
+        bsr     t_eq
+        dc.l    0
+        dc.b    "relocation: chk = address of fname",0
+        even
+        move.l  t_a,d0
+        GD_L    $49,d0
+        bsr     t_eq
+        dc.l    0
+        dc.b    "Mfree of the loaded program",0
+        even
+        GD_L    $48,#-1
+        sub.l   t_largest,d0
+        bsr     t_eq
+        dc.l    0
+        dc.b    "memory back to what it was",0
+        even
+        ; mode 0: load and run
+        GD_WLLL $4B,#0,#p_hello,#0,#0
+        bsr     t_eq
+        dc.l    7
+        dc.b    "Pexec(0) returns the exit code (7)",0
+        even
+        GD_LW   $3D,#p_hout,#0
+        move.l  d0,t_h
+        bsr     t_ge
+        dc.l    0
+        dc.b    "the program wrote A:\HELLO5.OUT",0
+        even
+        GD_WLL  $3F,t_h+2,#8,#t_buf
+        bsr     t_eq
+        dc.l    2
+        dc.b    "read back 2 bytes",0
+        even
+        lea     t_buf,a0
+        move.w  (a0),d0
+        ext.l   d0
+        and.l   #$FFFF,d0
+        bsr     t_eq
+        dc.l    $6869
+        dc.b    "content is hi",0
+        even
+        GD_W    $3E,t_h+2
+        GD_L    $41,#p_hout
+        GD_L    $48,#-1
+        sub.l   t_largest,d0
+        bsr     t_eq
+        dc.l    0
+        dc.b    "memory back to what it was after Pexec(0)",0
+        even
+        GD_WLLL $4B,#0,#p_none,#0,#0
+        bsr     t_eq
+        dc.l    -33
+        dc.b    "Pexec of a missing file: -33",0
+        even
+        GD_WLLL $4B,#0,#p_pongp,#0,#0
+        bsr     t_eq
+        dc.l    -66
+        dc.b    "Pexec of a file that is no program: -66",0
+        even
+        GD_0    $4C                     ; Pterm without a Pexec(0): refused
+        bsr     t_eq
+        dc.l    -32
+        dc.b    "Pterm outside of Pexec: -32",0
+        even
+        rts

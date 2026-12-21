@@ -15,20 +15,44 @@
 ;                         are ignored
 ; =============================================================================
 
-; ---- file access from inside the VDI (vst_load_fonts / ASSIGN.SYS)
-; There is no GEMDOS any more: these three go to QOS (phase 4 of
-; GENonQDOS.md). Until then every open fails (d0 < 0).
+; ---- file access from inside the VDI (vst_load_fonts / ASSIGN.SYS / WALLPAPR.DAT)
+; There is no GEMDOS: with QOS (QOS_PRESENT) these three call it; the phase 3
+; test image has no QOS and every open fails (d0 < 0).
 ; a0 = path -> d0 = handle (< 0: error)
+        ifd     QOS_PRESENT
 gd_open:
-        moveq   #-1,d0
+        clr.w   -(sp)
+        move.l  a0,-(sp)
+        move.w  #$3D,-(sp)
+        jsr     qos_call
+        lea     8(sp),sp
         rts
 ; d0.w = handle, d1 = bytes, a0 = buffer -> d0 = bytes read (< 0: error)
 gd_read:
-        moveq   #-1,d0
+        move.l  a0,-(sp)
+        move.l  d1,-(sp)
+        move.w  d0,-(sp)
+        move.w  #$3F,-(sp)
+        jsr     qos_call
+        lea     12(sp),sp
         rts
 ; d0.w = handle
 gd_close:
+        move.w  d0,-(sp)
+        move.w  #$3E,-(sp)
+        jsr     qos_call
+        addq.l  #4,sp
         rts
+        else
+gd_open:
+        moveq   #-1,d0
+        rts
+gd_read:
+        moveq   #-1,d0
+        rts
+gd_close:
+        rts
+        endif
 
 ; a0 = path, a1 = buffer, d1 = size -> d0 = bytes read (< 0: error)
 read_file:

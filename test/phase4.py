@@ -17,6 +17,7 @@ Q = os.path.join(ROOT, 'build', 'q')
 def run(rom, work):
     d = tempfile.mkdtemp(prefix='q4_', dir=work)
     shutil.copy(os.path.join(Q, 'qgem4'), d)
+    shutil.copy(os.path.join(Q, 'HELLO5.PRG'), os.path.join(d, 'HELLO5_PRG'))
     os.makedirs(os.path.join(d, 'games', 'sub'))
     open(os.path.join(d, 'games', 'pong.prg'), 'w').write('pong')
     open(os.path.join(d, 'games', 'sub', 'x.txt'), 'w').write('x')

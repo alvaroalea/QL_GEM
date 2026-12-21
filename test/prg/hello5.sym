@@ -1,0 +1,2 @@
+# symbol table of the program: name, type, value (label or #number)
+hdr	0	0	0	64

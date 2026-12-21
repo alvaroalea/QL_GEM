@@ -101,7 +101,10 @@ def main():
                                            {k: os.environ[k] for k in ('NOKEYROW', 'Q3_SECS', 'NOLOG')
                                             if k in os.environ})
     build_loader(out, 'qgem3', image, offs, entry, span, {}, int(os.environ.get('HEAP3_K', '0')) * 1024)
-    # phase 4: QOS and its test program
+    # phase 4/5: QOS and its test program (with a test .PRG for Pexec)
+    subprocess.run([sys.executable, os.path.join(common.HERE, 'prgbuild.py'),
+                    os.path.join(common.ROOT, 'test', 'prg', 'hello5.s'),
+                    os.path.join(out, 'HELLO5.PRG'), '--tmp', out], check=True)
     q4 = {'Q4DRV': ord(os.environ.get('Q4DRV', 'A'))}
     if 'Q4MASK' in os.environ:
         q4['Q4MASK'] = int(os.environ['Q4MASK'])
@@ -112,10 +115,21 @@ def main():
     image, offs, entry, span = build_image(out, 'qsys4.s', [], q4)
     heap4 = int(os.environ.get('HEAP_K', '256')) * 1024
     build_loader(out, 'qgem4', image, offs, entry, span, {'QTEST': 1} if os.environ.get('Q4QT') else {}, heap4)
+    # phase 5: the AES and the Desktop for QDOS (tools/qpatch.py) and the image
+    qp = os.path.join(out, 'qpatch')
+    subprocess.run([sys.executable, os.path.join(common.HERE, 'qpatch.py'), qp], check=True)
+    for src, prg in (('gem_q.s', 'GEM.PRG'), ('desktop_q.s', 'DESKTOP.APP')):
+        tmp = os.path.join(qp, prg)          # (the listings b0.lst / b10000.lst stay for debugging)
+        os.makedirs(tmp, exist_ok=True)
+        subprocess.run([sys.executable, os.path.join(common.HERE, 'prgbuild.py'),
+                        os.path.join(qp, src), os.path.join(out, prg), '--tmp', tmp], check=True)
+    image, offs, entry, span = build_image(out, 'qsys5.s', [GSRC])
+    heap5 = int(os.environ.get('HEAP5_K', '300')) * 1024
+    build_loader(out, 'qgem5', image, offs, entry, span, {}, heap5)
     raw = []
-    for name in ('qboot', 'qboot_t', 'qgem3', 'qgem4'):
+    for name in ('qboot', 'qboot_t', 'qgem3', 'qgem4', 'qgem5'):
         raw.append('%s.raw=%s:exec=%d' % (os.path.join(out, name), name,
-                                          DATASPACE + (heap4 if name == 'qgem4' else 0)))
+                                          DATASPACE + {'qgem4': heap4, 'qgem5': heap5}.get(name, 0)))
     subprocess.run([sys.executable, os.path.join(common.HERE, 'mkqldisk.py'),
                     os.path.join(out, 'q.img'), 'QBOOT'] + raw, check=True,
                    stdout=subprocess.DEVNULL)
