@@ -26,6 +26,7 @@ def run(rom, mouse, custom_keys, work, alive=False):
         '10 EXEC_W flp1_qgem3\n20 MODE 8: CLS\n30 OPEN_NEW #3,flp1_done: CLOSE #3\n'
         + ('40 n=0\n50 REPeat lp\n60 PAUSE 50\n70 n=n+1\n'
            '80 OPEN_NEW #3,\'flp1_tk\'&n: CLOSE #3\n90 END REPeat lp\n' if alive else ''))
+    open(os.path.join(d, 'GEM_MOUSE'), 'w').write(mouse + '\n')
     ini = os.path.join(d, 'sqlux.ini')
     open(ini, 'w').write('SYSROM = %s\nROMDIR = %s\nRAMTOP = 640\nSPEED = 1.0\n'
                          'SKIP_BOOT = 1\nFAST_STARTUP = 1\nBOOT_DEVICE = flp1\nMOUSE = %s\n'

@@ -1,144 +1,77 @@
-# GEM para Sinclair QL + Trump Card + ratón QIMI
+# GEM para Sinclair QL, sobre QDOS
 
 [![English](https://img.shields.io/badge/Language-English-blue)](README.en.md)
 [![Español](https://img.shields.io/badge/Language-Español-red)](README.md)
 
-Port de GEM (GEMDOS + AES + Desktop, de GEMPORT) a un QL con:
+Port de GEM (AES + Desktop de GEMPORT, y un VDI propio) al **QL tal cual**:
+GEM se ejecuta como un programa más de QDOS, **sin GEMDOS, sin tarjeta
+Trump Card/QICT y sin disco RAM**. Los discos, el teclado y el reloj son los
+de QDOS (`FLP1_`, `WIN1_`, `RAM1_`...); GEM solo toca directamente la pantalla
+y el ratón. El diseño, las fases y las decisiones están en `GENonQDOS.md`.
 
-- **Trump Card** (Miracle Systems): RAM de expansión y controladora WD1770.
-- **Interfaz de ratón QIMI**.
+Requisitos de la máquina: un QL con 640K de RAM como mínimo (128K internos +
+512K), Minerva o JS, **sin TK2**, y opcionalmente un ratón QIMSI o QIMI.
 
-> **Estado (fase 1 de `GENonQDOS.md`):** la tarjeta QICT ya no existe en el
-> código. Sin ella GEMDOS no puede escribir los vectores del 68008 (están en
-> la ROM), así que **el sistema GEMDOS actual no arranca** hasta que el
-> port a QDOS (fases 2-5) lo sustituya. La última versión que funcionaba con
-> la tarjeta está en el historial de git (commit `2453555`).
-
-Proyecto hermano: [`QL_CPM68K`](https://github.com/alvaroalea/QL_CPM68K) (CP/M-68K en la misma máquina; comparten
-cargador y BIOS básica, copiados en `src/`).
+Proyecto hermano: [`QL_CPM68K`](https://github.com/alvaroalea/QL_CPM68K).
 
 ## Uso
 
-`make` genera dos discos:
+    make ql        # build/q/gemql/ (los ficheros, FLP1_ para sQLux) y
+                   # build/q/gemql.img (disquete QDOS de 720K)
 
-- `build/gem_boot.img`: disco QDOS de arranque, con `boot`, `gem_bin`
-  (el sistema) y `gem_rd` (la imagen del disco RAM). Con él en FLP1_ el QL
-  arranca GEM: el `boot` hace `LBYTES flp1_gem_bin` y `CALL`, como el de
-  CP/M, y aparece el Desktop.
-- `build/gem_dev.img` y `build/gem_dev2.img`: el sistema de desarrollo en C
-  de Digital Research para el 68000 (preprocesador, compilador, ensamblador,
-  enlazador, librerías C y de GEM, depurador SID...), del kit GEMPORT. Con el
-  disco 1 en B: se compila y se enlaza desde COMMAND.PRG (ver su
-  `README.TXT`); se ha comprobado que HELLO.C da un HELLO.APP de los mismos
-  8883 bytes que el del kit.
-- `build/gem_extra.img`: KERMIT, MINCE y MCONFIG (solo si hay `kit/extra/`:
-  ver Licencias).
-- `build/gem_sys.img`: disquete FAT con GEM completo, para FLP2_ cuando
-  no hay memoria para el disco RAM.
+Con el disco en `FLP1_`, el `boot` ejecuta `EXEC_W flp1_qgem5`, aparece el
+Desktop y, al salir, vuelve SuperBASIC. Requisitos para construir: python3,
+vasm (`vasmm68k_mot`) y una ROM del QL (`QLROM`, por defecto Minerva 1.98; solo
+se extrae su fuente de caracteres) y, para los programas en C, `qcc` (xtc68).
 
-Memoria: el sistema (59K) se reubica en lo alto de la RAM, como CP/M.
-
-| RAM total | Qué pasa |
-|---|---|
-| menos de ≈436K | vuelta a BASIC con *out of memory* |
-| ≈436K-788K | sin disco RAM: GEM.PRG se carga de B: (`gem_sys.img`) o A: |
-| ≈789K o más | el cargador lee `gem_rd` con QDOS y monta el disco RAM C: |
-| 4MB | probado: disco RAM, TPA de 3448K y búferes grandes del VDI |
-
-**GEM no cabe en 384K.** GEM.PRG ocupa 77K y DESKTOP.APP 90K (40K de BSS);
-con sus reservas necesitan unos 200K de TPA. En 384K, restando la pantalla,
-el sistema y los búferes, solo quedan 148K. Con poca memoria el relleno por
-contorno (`v_contourfill`) no hace nada: su mapa de 16K y su pila solo se
-reservan si hay 256K o más de expansión.
-
-Son los binarios de **GEMPORT** (Digital Research, 1985, liberado con GPL; kit para portar GEM a máquinas 68000, liberado por Caldera en 1999 con GPL v2). Se obtuvo de la sección «unofficial» de CP/M de retroarchive.org: <http://www.retroarchive.org/cpm/archive/unofficial/download/gemport.zip>. El `LICENSE.TXT` de `gemport/` es idéntico al del archivo:
-el núcleo GEMDOS (`gemport/kernel/*.O`, enlazados con `tools/drilink.py`) y
-GEM.PRG (AES), DESKTOP.APP, COMMAND.PRG, DOODLE.APP y HELLO.APP
-(`gemport/gem`). Lo propio del QL está en `gemsrc/`:
-
-- `gembios.s`: BIOS de GEMDOS (trap #13, numeración Atari/Lisa): consola,
-  teclado con códigos de exploración tipo Atari, disqueteras, reloj de 50 Hz,
-  vectores de excepción, interrupción del QIMI. Comparte `con.s`, `kbd.s` y
-  `fd.s` con el BIOS de CP/M.
-- `gemvdi*.s`: un VDI de GEM nuevo para la pantalla del QL (modo 4, 512×256,
-  4 colores): estaciones físicas y virtuales con sus atributos, recorte,
-  líneas con estilos y grosor, polígonos y rellenos con las 36 tramas de DRI,
-  marcadores, GDPs (barras, círculos, elipses, arcos, sectores, cajas
-  redondeadas, texto justificado), texto con efectos (negrita, atenuado,
-  subrayado) y alineación, `vro_cpyfm` (16 operaciones lógicas, con
-  solapamiento), `vrt_cpyfm`, `vr_trnfm`, relleno por contorno, cursor de ratón
-  con `vsc_form`, `vex_butv/motv/curv/timv` y entrada de cadena/locator.
-  Fuentes: 6×10 (la de la ROM del QL, con glifos nuevos para los controles de
-  ventana; 85×25 caracteres, así caben los diálogos pensados para 80
-  columnas) y 6×6 (de GEMPORT) para los rótulos de los iconos.
-  Colores como el Atari ST en media resolución: 0 blanco, 1 negro, 2 rojo,
-  3 verde.
-
-Unidades GEMDOS:
-
-| GEMDOS | Qué es |
-|---|---|
-| A: | FLP1_, disquete FAT12 de 720K (formato MS-DOS/Atari) |
-| B: | FLP2_, igual |
-| C: | disco RAM con los ficheros de GEM (unos 230K, 32K libres), unidad de arranque si hay memoria |
-
-El disco RAM se pierde al apagar: lo que haya que guardar, a A: o B:. `tools/fatimg.py` crea imágenes FAT de 720K para probar.
-
-Ratón: **QIMI** (botones en $1BF9C, movimiento en $1BFBC, reconocimiento en
-$1BFBE, interrupción externa del ZX8302). Cada paso del ratón es un píxel.
+- **Memoria:** 640K mínimo, comprobado con 640K, 768K y 4M.
+- **Unidades:** dentro de GEM las rutas son `A:\DIR\NOMBRE.EXT`; QOS las traduce
+  a QDOS (`FLP1_DIR_NOMBRE_EXT`). Por defecto A=FLP1, B=FLP2, C=RAM1, D=WIN1;
+  la variable de SuperBASIC `D$` las cambia (`D$="A=FLP1,G=RAM1"`). Nombres de
+  hasta 36 caracteres; la extensión es lo que sigue al último `_`.
+- **Ratón:** no se puede detectar. El fichero **`flp1_GEM_MOUSE`** dice cuál:
+  `QIMSI`, `QIMI` o `KEYS`. Sin fichero (o con `KEYS`) se usa el teclado:
+  Ctrl+cursores mueven el puntero (8 píxeles, con Mayúsculas 2), Ctrl+Return
+  hace clic y Ctrl+D doble clic.
+- **Teclado:** la tabla `GEM_KEY` (`GEM_KEY_EN`/`GEM_KEY_ES`) se puede editar.
+- **Programas:** el Desktop lanza `.APP`/`.PRG` de GEMDOS (formato `$601A`) con
+  `Pexec`; `HELLO`, `DOODLE`, `RCS`, `FONDO`, `NOTEPAD`, `MINES`, `KLONDIKE`,
+  `FREECELL`, `DATE`, `TIME` y `SIZE68` van en el disco. Los de consola abren una
+  ventana QDOS. Para compilar los propios: `tools/mkgem.py -o X.APP X.c`
+  (`libgem`, `-Qint=16`).
 
 ## Cómo está hecho
 
-- `gemport/`: binarios de GEMPORT (núcleo GEMDOS `kernel/*.O`, GEM.PRG,
-  DESKTOP.APP, etc.).
-- `tools/drilink.py`: enlazador del formato objeto de DRI en Python.
-- `gemsrc/`: BIOS y VDI propios para el QL (ver arriba).
-- `src/loader.s`: cargador QDOS (mueve la
-  imagen a su sitio y arranca); `con.s`, `kbd.s`, `fd.s`: consola, teclado y
-  disquete (WD1770).
-- `tools/gembuild.py`: lo une todo. La fuente se extrae de una ROM del QL
-  (por defecto Minerva 1.98), que no se incluye.
+- `gemport/`: binarios de GEMPORT (GEM.PRG, DESKTOP.APP, etc.), que se parchean
+  desde su desensamblado (`gemsrc/dri/`, `tools/qpatch.py`) para que llamen a
+  QOS por una tabla del sistema en vez de por `trap`.
+- `src/`: cargador `qboot` (trabajo QDOS + imagen reubicada), plataforma
+  (`qplat.s`: ratón, teclado, reloj, pantalla), QOS (`qos.s`: lo que daba
+  GEMDOS: memoria, ficheros, `Pexec`, consola), y las imágenes `qsys*.s`.
+- `gemsrc/`: el VDI para la pantalla del QL (modo 4, 512×256, 4 colores) y las
+  aplicaciones; `gemsrc/libgem/`: biblioteca C de GEM (AES, VDI, coma flotante).
+- `tools/qbuild.py`, `tools/qdisk.py`: construyen el sistema y el disco.
 
-```
-make          # build/gem_bin y los discos (gem_boot, gem_sys, gem_dev...)
-make dist     # los discos en dist/
-make test     # batería de pruebas en el emulador
-```
-
-Requisitos: python3, vasm (`vasmm68k_mot`) y gcc (para el emulador).
-
-Para probarlo en un emulador se puede usar la rama `devel` de sQLux, en <https://github.com/alvaroalea/sQLux>.
+El VDI (`gemvdi*.s`): estaciones físicas y virtuales, recorte, líneas con
+estilos y grosor, polígonos y rellenos con las 36 tramas de DRI, marcadores,
+GDPs, texto con efectos y alineación, `vro_cpyfm`, `vrt_cpyfm`, `vr_trnfm`,
+relleno por contorno, cursor de ratón con `vsc_form`, `vex_*` y entrada de
+cadena/locator. Fuentes: 6×10 (85×25 caracteres) y 6×6 (de GEMPORT). Colores
+como el Atari ST en media resolución: 0 blanco, 1 negro, 2 rojo, 3 verde.
 
 ## Pruebas
 
-`emu/qlemu` es un banco de pruebas propio (núcleo Musashi 68000), no un
-emulador general; emula ROM/RAM del QL, ZX8302, pantalla modo 4, RAM y WD1770
-de la Trump Card y el ratón QIMI. `test/run_tests.sh` comprueba:
+Se ejecutan en sQLux sin pantalla (`~/src/sQLux-mcp`), con Minerva 1.98 y JS,
+tras `make ql`:
 
-- GEM (`test/gem01_desktop.txt`, con el ratón QIMI emulado): el Desktop
-  arranca, se abre la ventana de C: con doble clic, se lanza COMMAND.PRG, se
-  hace DIR de C: y de un disquete FAT en B:, y se vuelve al Desktop.
-- Tamaños de memoria: GEM con 384K (vuelta a BASIC), 640K (desde B:) y 4MB
-  (disco RAM). La orden `ramtop K` del emulador fija la RAM.
+    make test            # dri-check + test/phase2..8.py en js y min
+    python3 test/phase8.py js nomouse     # una sola
 
-- Juegos (`test/gem11_mines.txt`, `gem12_klondike`, `gem13_freecell`): cada
-  uno hace de escritorio y se comparan CRC de la pantalla (el reparto sale del
-  reloj de 50 Hz, determinista en el emulador).
-- Fondo (`test/gem09_fondo.txt`, `test/gem10_fondo_boot.txt`): `FONDO.APP`
-  hace de escritorio, se elige un fondo, Aplicar lo pone (CRC de la pantalla) y
-  guarda `WALLPAPR.DAT`; el segundo arranca con el disco guardado y el fondo
-  está desde el principio (gem10 depende de gem09).
-- Herramientas de C (`test/gem08_devtools.txt`): desde COMMAND.PRG compila y
-  ejecuta un programa de consola y compila HELLO.C a un HELLO.APP de 8883
-  bytes.
-- Fuentes (`test/gem06_fonts.txt`, `test/gem07_fonts_nopool.txt`): el programa
-  `test/fonttest.s` sustituye a GEM.PRG, carga las fuentes de `ASSIGN.SYS`,
-  y comprueba nombres, anchos proporcionales, efectos (CRC de la pantalla) y
-  que con 512K no se carga ninguna. `test/mkfonttest.sh DIR` construye ese
-  sistema; `emu/qlemu` tiene `crc`/`expectcrc X1 Y1 X2 Y2 [HEX]`.
-
-Órdenes de depuración: `bpt ADDR`, `dump ADDR LEN`, `gemdos ENTRADA RTE` y
-`vdilog gsx_vdi`.
+- `phase2`-`phase4`: cargador, plataforma y QOS (87 comprobaciones de ficheros).
+- `phase5`-`phase7`: Desktop, rutas, discos, fuentes, reloj, coma flotante y cada
+  aplicación como escritorio.
+- `phase8`: matriz de memoria (640K/768K/4M), 100 ciclos de arranque y salida
+  sin fugas de `MT.FREE`, 100 `Pexec`, 285 teclas seguidas y ratón por teclado.
 
 ## Fuentes
 
@@ -146,7 +79,7 @@ El VDI trae dos fuentes fijas (6×10 y 6×6, cara 1) y puede cargar más fuentes
 de GEM (`.FNT`, formato de GEM/Atari: cabecera de 88 bytes, tabla de
 desplazamientos y matriz de bits; orden de bytes del 68000):
 
-- `vst_load_fonts` (119) lee `ASSIGN.SYS` de la raíz de la unidad de
+- `vst_load_fonts` (119) lee `ASSIGN_SYS` de la raíz de la unidad de
   arranque (de donde se cargó GEM.PRG) y carga las fuentes que nombra;
   devuelve cuántas. `vst_unload_fonts` (120) las descarta todas.
 - Formato de `ASSIGN.SYS` (simplificado, no es el de GDOS completo):
@@ -166,17 +99,17 @@ desplazamientos y matriz de bits; orden de bytes del 68000):
   tabla de desplazamientos horizontales; los caracteres de más de 16 píxeles
   se recortan; no hay rotación de texto (`vst_rotation` no hace nada).
 - `tools/mkfnt.py` genera dos fuentes de ejemplo a partir de la 6×6 de
-  GEMPORT (`BIG6.FNT`, 12×12, y `PROP.FNT`, proporcional), que `make` pone con
-  un `ASSIGN.SYS` en el disco RAM y en `gem_sys.img`.
+  GEMPORT (`BIG6.FNT`, 12×12, y `PROP.FNT`, proporcional), que `make ql` pone en el disco con
+  un `ASSIGN_SYS`.
 
 ## Fondo del escritorio
 
-`FONDO.APP` (en `gemsrc/apps/fondo.s`, en los discos GEM y en el disco RAM)
+`FONDO.APP` (en `gemsrc/apps/fondo.s`, en el disco de GEM)
 es la versión para GEM de «Fondo del escritorio» de QMac (`qback.c` de
 QL_Mac, del mismo autor, GPL3): una trama de 8×8 píxeles con 4 colores que se
 edita sobre una cuadrícula (clic o arrastrar), 20 fondos predefinidos con su
 lista, paleta, vista previa y Aplicar. Es una ventana GEM de verdad (barra de título, cierre y mover; el AES le manda `WM_REDRAW`, `WM_MOVED`, `WM_CLOSED`), no un diálogo modal. El idioma se elige al construir:
-`make QLANG=es` (por defecto `en`).
+`QLANG=es make ql` (por defecto `en`).
 
 El AES pinta el fondo con `vr_recfl`, estilo de relleno 4 y color 4 (el gris
 del árbol de escritorio de `GEM.RSC`). Cuando hay un fondo puesto, el VDI usa
@@ -189,16 +122,12 @@ previa) y 1004 da la letra de la unidad de arranque.
 
 Sin `WALLPAPR.DAT` el escritorio es el damero de siempre. Los discos de la
 distribución llevan un `WALLPAPR.DAT` con **ladrillos verdes**, como si se
-hubiera abierto `FONDO.APP`, elegido «Ladrillo verde» y guardado (con el disco
-RAM lo que se elige se pierde en cada arranque; `tools/gembuild.py` lo crea y
-lo pone en el disco RAM y en `gem_sys.img`; borrarlo devuelve el damero).
+hubiera abierto `FONDO.APP`, elegido «Ladrillo verde» y guardado (`tools/qdisk.py` lo crea
+y lo pone en el disco; borrarlo devuelve el damero).
 `FONDO.APP` arranca con el fondo que haya (escape 1002) y marca el preset si
 es uno.
 
-Aplicar guarda la trama en `WALLPAPR.DAT` (16 bytes) en la raíz de la unidad de
-arranque, y el VDI la lee al arrancar. Con el disco RAM como unidad de arranque
-eso se pierde al apagar: para conservarla hay que ponerla en el disco RAM al
-construirlo (`apps/WALLPAPR.DAT` y `--extra-ram`), o arrancar desde un disco FAT.
+Aplicar guarda la trama en `WALLPAPR_DAT` (16 bytes) en la unidad de arranque (`FLP1_`), y el VDI la lee al arrancar.
 
 ## Fuentes de DESKTOP.APP, COMMAND.PRG y GEM.PRG
 
@@ -207,7 +136,7 @@ tiene su **desensamblado comentado**, que se ensambla (vasm) al fichero
 idéntico, byte a byte, con su tabla de símbolos y su tabla de reubicación:
 
     make dri-check      # ensambla gemsrc/dri/*.s y compara con gemport/gem/
-                        # (también lo hace make test)
+                        # (también lo hace `make test`)
     make dri            # los regenera (baja los fuentes C de GEM/3 a kit/gem3src)
 
 - `desktop.s`, `command.s`, `gem.s` (+ `.sym`, la tabla de símbolos original) y
@@ -235,7 +164,7 @@ idéntico, byte a byte, con su tabla de símbolos y su tabla de reubicación:
 
 ## Juegos de QMac
 
-`gem_sys.img` lleva `MINES.APP` (Buscaminas), `KLONDIKE.APP` y `FREECELL.APP`,
+El disco lleva `MINES.APP` (Buscaminas), `KLONDIKE.APP` y `FREECELL.APP`,
 los tres de QMac (`src/apps/` de QL_Mac, mismo autor, GPL3), sin tocar apenas
 el fuente (`gemsrc/qmgem/`; se quitaron los acentos de los textos: la fuente
 del sistema no los tiene). En vez de reescribirlos, `gemsrc/qmgem/qm_gem.c`
@@ -246,11 +175,11 @@ botones y casillas, eventos con `evnt_multi`, alertas y una caja de texto
 (`form_do`). El reloj de 1/50 s es la función 12 de la BIOS (privada).
 
 Se construyen con el compilador C de QMac (`c68`, xtc68: `qcc` debe estar en el
-PATH; si no está, `make` se salta los juegos): `tools/mkgame.py` (sobre `tools/mkgem.py`) compila a
+PATH): `tools/mkgame.py` (sobre `tools/mkgem.py`) compila a
 ensamblador, `tools/c68asm.py` lo pasa a sintaxis de vasm (`rtl.s` de libgem: arranque,
 aritmética de 32 bits, trampas del AES/VDI y funciones de cadena), lo ensambla a
 tres direcciones para sacar las reubicaciones y escribe un programa GEMDOS. Idioma
-con `make QLANG=es` (por defecto `en`).
+con `QLANG=es make ql` (por defecto `en`).
 
 ### Bloc de notas (`NOTEPAD.APP`)
 
@@ -266,8 +195,7 @@ recortes del AES (`scrp_read`, `SCRAP.TXT`); aviso de cambios sin guardar
 (se conserva el del fichero). El Desktop lo asocia a **`*.TXT`** (`#G 0F 28
 NOTEPAD.APP@ *.TXT@` en `DESKTOP.INF`, con su icono y el de documento de
 texto): un doble clic en un `.TXT` lo abre con el fichero (el nombre llega en la
-línea de órdenes, que el arranque del programa pasa a `main`). Está en el disco
-RAM y en `gem_sys.img`. El selector de ficheros es el del AES (`fsel_input`, el «ITEM SELECTOR»). Ojo:
+línea de órdenes, que el arranque del programa pasa a `main`). El selector de ficheros es el del AES (`fsel_input`, el «ITEM SELECTOR»). Ojo:
 GEMDOS presta a un programa toda la memoria y el AES hace `Malloc` para ese
 diálogo, así que si el programa no la devuelve `fsel_input` vuelve sin mostrar
 nada; el arranque de los programas (`rtl.s` de libgem) hace `Mshrink` a su
@@ -304,24 +232,21 @@ otra repinta esas dos, no las intermedias) y cada primitiva de dibujo fuera del
 
 ## Pendiente / riesgos en hardware real
 
-- **No se ha probado en un QL real.**
-- Probado en `qlemu` y arrancado en sQLux con Trump Card y
-  QIMI emulados; falta probar a mano el ratón en sQLux y en hardware real. No
-  hay accesorios de escritorio (DESK*.ACC) ni GDOS (solo la carga de fuentes,
-  ver más abajo).
-- Las fuentes `.FNT` se han probado solo con las de `tools/mkfnt.py`, no con
-  fuentes GDOS reales.
+- **No se ha probado en un QL real**; todo lo verificado es sQLux (JS y
+  Minerva 1.98).
+- No hay accesorios de escritorio (`DESK*.ACC`) ni GDOS (solo la carga de
+  fuentes). Las fuentes `.FNT` se han probado solo con las de `tools/mkfnt.py`.
+- Un programa que se cuelga o ejecuta algo ilegal no vuelve al Desktop (fase 9
+  de `GENonQDOS.md`).
 
 ## Licencias
 
-**Los discos no son libremente redistribuibles tal cual:**
-`gem_boot.img` (y `build/gem_bin`) llevan la fuente 6×10 sacada de la ROM del
-QL, que no es de este proyecto. Los discos de desarrollo y `gem_sys.img` son
-del kit GEMPORT (GPL v2, `tools/getkit.py` los extrae a `gemport/dev` y
-`gemport/apps`). `gem_extra.img` lleva KERMIT (Columbia University: "contact
-Columbia University for information about redistribution restrictions") y
-MINCE (Mark of the Unicorn): no están en el repositorio (`kit/` está en
-`.gitignore`) y esos dos ficheros no deben redistribuirse sin comprobarlo.
+**El disco no es libremente redistribuible tal cual:** lleva la fuente 6×10
+sacada de la ROM del QL, que no es de este proyecto (se extrae al construir;
+la ROM no se incluye). Los programas de ejemplo vienen del kit GEMPORT
+(GPL v2, `tools/getkit.py` los extrae a `gemport/dev` y `gemport/apps`).
+`kit/extra/` (KERMIT, MINCE, MCONFIG) no se usa ni está en el repositorio.
 
-
-GEMDOS, el AES, el Desktop y las tramas y la fuente 6×6 del VDI son de GEMPORT, liberado por Caldera con GPL v2 (ver `gemport/LICENSE.TXT`). Musashi tiene licencia MIT (`emu/musashi/readme.txt`). La tabla de teclado sigue la de Minerva (GPL).
+GEM, el AES, el Desktop y las tramas y la fuente 6×6 del VDI son de GEMPORT,
+liberado por Caldera con GPL v2 (ver `gemport/LICENSE.TXT`). La tabla de
+teclado sigue la de Minerva (GPL).

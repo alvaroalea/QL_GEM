@@ -107,9 +107,9 @@ Python, `c68asm.py` y `drilink.py`, imitan solo lo imprescindible).
 
 ## 5. Extras (no están en el repositorio)
 
-`kit/extra/`, solo para el disco `gem_extra.img`. No redistribuibles sin
-comprobarlo (ver «Licencias» en el `README`) y nunca probados en este
-sistema.
+`kit/extra/`. Ya no se construye ningún disco con ellos (`gem_extra.img` se
+retiró en la fase 8). No redistribuibles sin comprobarlo (ver «Licencias» en el
+`README`) y nunca probados en este sistema.
 
 | Binario | Qué hace | ¿Fuente? |
 |---|---|---|

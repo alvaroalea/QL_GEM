@@ -57,3 +57,32 @@ def write_inc(path, syms):
     with open(path, 'w') as f:
         for k, v in syms.items():
             f.write('%-16s equ     $%X\n' % (k, v))
+
+
+# GEM window gadget glyphs (6 x 10, bits 7..2), characters 1-8
+GADGETS = {
+    1: '..#... .###.. #####. ..#... ..#... ..#... ..#...',
+    2: '..#... ..#... ..#... ..#... #####. .###.. ..#...',
+    3: '...... ...#.. ...##. ###### ...##. ...#..',
+    4: '...... ..#... .##... ###### .##... ..#...',
+    5: '#....# .#..#. ..##.. ..##.. .#..#. #....#',
+    6: '###... #.#... ####.. ..#.#. ..#.#. ..###.',
+    7: '..#... .###.. #####. ###### #####. .###.. ..#...',
+    8: '.....# ....## #..##. ##.#.. .###.. ..#...',
+}
+
+
+def sysfont(rom, out):
+    """6 x 10 system font: QL ROM characters $1F-$7F (5 x 9, bits 6..2) with
+    one blank line on top; GEM gadgets as characters 1-8"""
+    f = bytearray(256 * 10)
+    for i in range(97):
+        c = 0x1F + i
+        f[c * 10 + 1:c * 10 + 10] = rom[i * 9:i * 9 + 9]
+    for c, rows in GADGETS.items():
+        rows = rows.split()
+        top = 1 + (7 - len(rows)) // 2
+        for r, bits in enumerate(rows):
+            f[c * 10 + top + r] = int(bits.replace('.', '0').replace('#', '1')
+                                      + '00', 2)
+    open(out, 'wb').write(f)

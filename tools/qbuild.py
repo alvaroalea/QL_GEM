@@ -7,6 +7,7 @@ usage: qbuild.py [OUTDIR] [--rom ROM]     (default build/q)
 Writes OUTDIR/qboot       phase 2 test image, waits for a key for ever
        OUTDIR/qboot_t     same, 5-frame timeout, logs MT.FREE as a file name
        OUTDIR/qgem3       phase 3: platform layer + VDI + test program
+       OUTDIR/qgem5_t     qgem5 that logs MT.FREE as a file name (phase 8)
        OUTDIR/qgem4       phase 4: QOS + its test program (Q4DRV=A drive letter)
        OUTDIR/GEM_KEY_EN, GEM_KEY_ES   key tables (tools/mkkeys.py)
 The executables are host files of a "qdos-like" sQLux directory (XTcc
@@ -87,10 +88,9 @@ def main():
     out = args[0] if args else os.path.join(common.BUILD, 'q')
     os.makedirs(out, exist_ok=True)
     mkkeys.main_out(out)
-    rf = common.font_from_rom(rom)              # (as tools/gembuild.py does)
+    rf = common.font_from_rom(rom)              # (the 6 x 10 system font)
     open(os.path.join(out, 'font.bin'), 'wb').write(rf)
-    import gembuild
-    gembuild.sysfont(rf, os.path.join(out, 'sysfont.bin'))
+    common.sysfont(rf, os.path.join(out, 'sysfont.bin'))
     # phase 2: test image and the two loaders
     image, offs, entry, span = build_image(out, 'qtest.s')
     build_loader(out, 'qboot', image, offs, entry, span, {})
@@ -113,6 +113,12 @@ def main():
     subprocess.run([sys.executable, os.path.join(common.HERE, 'prgbuild.py'),
                     os.path.join(common.ROOT, 'test', 'prg', 'execsz.s'),
                     os.path.join(out, 'EXECSZ.PRG'), '--tmp', out], check=True)
+    for n in ('quit8', 'pexec8'):          # phase 8
+        subprocess.run([sys.executable, os.path.join(common.HERE, 'prgbuild.py'),
+                        os.path.join(common.ROOT, 'test', 'prg', n + '.s'),
+                        os.path.join(out, n.upper() + '.PRG'), '--tmp', out], check=True)
+    subprocess.run([sys.executable, os.path.join(common.HERE, 'mkgem.py'), '-o', os.path.join(out, 'QUITAPP.APP'),
+                    os.path.join(common.ROOT, 'test', 'prg', 'quitapp.c')], check=True)
     q4 = {'Q4DRV': ord(os.environ.get('Q4DRV', 'A'))}
     if 'Q4MASK' in os.environ:
         q4['Q4MASK'] = int(os.environ['Q4MASK'])
@@ -146,6 +152,7 @@ def main():
     image, offs, entry, span = build_image(out, 'qsys5.s', [GSRC])
     heap5 = int(os.environ.get('HEAP5_K', '360')) * 1024
     build_loader(out, 'qgem5', image, offs, entry, span, {}, heap5)
+    build_loader(out, 'qgem5_t', image, offs, entry, span, {'QTEST': 1}, heap5)    # logs MT.FREE (phase 8)
     raw = []
     for name in ('qboot', 'qboot_t', 'qgem3', 'qgem4', 'qgem5'):
         raw.append('%s.raw=%s:exec=%d' % (os.path.join(out, name), name,

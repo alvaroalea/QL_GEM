@@ -438,7 +438,7 @@ s_menu: dc.b    "Desk   File   View   Options",0
 s_title:
         dc.b    "GEM on QDOS - platform test (ESC: quit)",0
 s_mouse:        dc.b    "MOUSE=",0
-s_mn:   dc.b    "NONE",0,0,"QIMSI",0,"QIMI",0,0,"?",0,0,0,0,0
+s_mn:   dc.b    "NONE",0,0,"QIMSI",0,"QIMI",0,0,"KEYS",0,0
 s_x:    dc.b    " X=",0
 s_y:    dc.b    " Y=",0
 s_b:    dc.b    " BTN=",0

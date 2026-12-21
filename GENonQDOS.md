@@ -202,7 +202,7 @@ SuperBASIC ── EXEC/CALL ──> [ cargador QDOS ]  (trabajo "GEM")
 | Servicio | Cómo | Origen |
 |---|---|---|
 | Pantalla | `MT.DMODE` a modo 4 guardando el original; canal `SD.WDEF 512x256` + `SD.CLEAR` + cursor fuera para que SuperBASIC no pinte; el VDI sigue escribiendo en `$20000`; **al salir no se guarda el contenido** (se pierde): `SD.CLEAR`, cursor de nuevo y se restaura el modo; **comprobado: no basta para repintar las ventanas de SuperBASIC** (quedan en negro; el `boot` debe ejecutar `MODE 8` o `CLS` tras el `EXEC_W`) | QMac `plat_init/plat_exit` |
-| Ratón | **QIMSI primero** (PS/2: `$FEDD/$FEDE/$FEDF`, paquetes), **QIMI segundo** (`$1BF9C` botones, `$1BFBC` movimiento, `$1BFBE` ack); autodetección en ese orden; la QIMSI se **sondea** (paquetes PS/2 de 4 bytes, sin interrupción); la QIMI exige una rutina enlazada con `MT.LXINT` que acumule pasos y confirme con `$1BFBE`, **que debe quedar residente al salir** (sección 11, punto 9); los botones de la QIMI se leen por sondeo; el cursor se dibuja en primer plano (ver 3.3). Último recurso: cursores del teclado. Otros ratones, más adelante | QMac `m_qimsi.c`, `m_qimi.c`, `qm_asm.s` |
+| Ratón | **QIMSI primero** (PS/2: `$FEDD/$FEDE/$FEDF`, paquetes), **QIMI segundo** (`$1BF9C` botones, `$1BFBC` movimiento, `$1BFBE` ack); **sin autodetección** (decisión del usuario: el ratón no se puede detectar de forma fiable): el fichero `flp1_GEM_MOUSE` dice `QIMSI`, `QIMI` o `KEYS`, y sin fichero va el teclado; la QIMSI se **sondea** (paquetes PS/2 de 4 bytes, sin interrupción); la QIMI exige una rutina enlazada con `MT.LXINT` que acumule pasos y confirme con `$1BFBE`, **que debe quedar residente al salir** (sección 11, punto 9); los botones de la QIMI se leen por sondeo; el cursor se dibuja en primer plano (ver 3.3). Sin ratón (`KEYS`): Ctrl+cursores mueven el puntero 8 píxeles (con Mays, 2) y Ctrl+Return hace clic y Ctrl+D doble clic; la tecla Ctrl debe seguir pulsada cuando el sondeo toma la tecla (se lee con `KEYROW`). Otros ratones, más adelante | QMac `m_qimsi.c`, `m_qimi.c`, `qm_asm.s` |
 | Teclado | `IO.FBYTE` en el canal de consola propio (comprobado; la cola `SV_KEYQ` de Minix no hace falta) + `KEYROW` fila 7 por `MT.IPCOM` para SHIFT/CTRL/ALT, solo si hay tecla/botón. **Tabla reconfigurable** (fichero, p. ej. `GEM_KEY`, se carga al arrancar; primero `en` y `es`) carácter QL → (código AES, ASCII): cursores, F1-F5, ESC, ENTER, TAB, DEL, borrar atrás, ñ y acentos. Sin eventos de "tecla soltada" | QMac `plat_poll` |
 | Reloj / fecha | `MT.RCLCK` (segundos desde 1961 → fecha/hora DOS 1980 para `Fdatime`/cabeceras), `MT.SCLCK` | QMac, Minix `/dev/rtc` |
 | Tic de 50 Hz | `MT.LPOLL` incrementa un contador; el AES lo consume | Minix |
@@ -477,7 +477,7 @@ Lo aprendido (ver `docs/correcciones/hallazgos-nuevos.md`):
   de la fase 0: la lectura de palabra impar *no* da error, pero esto sí cuelga.)
 - **Detección del ratón sin tocar `$1BFBE`**: sQLux devuelve `$FEDF` con el bit
   4 puesto con una QIMSI y `$1BF9C = $FF` con una QIMI (todo 0 sin ratón). Esa
-  heurística viene del emulador; **en un QL real no está verificada**.
+  heurística viene del emulador; **en un QL real no está verificada**. *(Fase 8: se retiró la autodetección; ver `flp1_GEM_MOUSE`.)*
 
 Límites: sin hardware real; no se ha comprobado que un segundo arranque con la
 QIMI reutilice la rutina residente en vez de enlazar otra; el último recurso
@@ -756,9 +756,7 @@ se ha visto arrancar y DOODLE no se ha probado dibujando ni cargando/guardando; 
 no se han lanzado desde el Desktop; las etiquetas de la vista de iconos con nombres de 36
 caracteres se pisan; la compilación **nativa** (c68 en el QL) aún no se ha hecho: libgem
 está escrita para ello (fuentes en C y ensamblador de vasm; el convenio de llamada de c68 es
-el mismo), pero falta portar `mkgem.py` y la cadena de ensamblado; **no se han retirado**
-`gem_boot/gem_sys/gem_dev*.img` ni `emu/` (siguen siendo el camino con QICT/GEMDOS hasta la
-fase 8: borrarlos es decisión del usuario). Un detalle de c68 (no de libgem): en una expresión
+el mismo), pero falta portar `mkgem.py` y la cadena de ensamblado; `gem_boot/gem_sys/gem_dev*.img` y `emu/` se retiraron en la fase 8. Un detalle de c68 (no de libgem): en una expresión
 como `(i < n) + 2*(d1 > d2) + 4*(f1 > f2)` tras una llamada con argumentos pendientes emite el
 `lea` que los saca antes de recuperar el temporal y el resultado sale mal; se vio en el
 test y se evita sacando la expresión a una función.
@@ -766,6 +764,12 @@ test y se evita sacando la expresión a una función.
 **Fase 8 — Pruebas completas y matriz de ROM (M).** JS, Minerva 1.98, sin TK2,
 memoria 640K/768K/4MB, ciclos de arranque y salida, estrés de `Pexec`
 (100 lanzamientos), entrada de teclado larga, ratón sin QIMI (teclado).
+
+*Resultado de la fase 8 (2026-12-21):* `test/phase8.py [js|min] [matrix|cycles|pexec|keys|nomouse]`, **9/9 PASS en JS y en Minerva 1.98** (sin TK2); regresión fases 3, 5, 6 y 7 en verde.
+- `matrix`: Desktop en 640K, 768K y 4M. `cycles`: 100 arranques/salidas del sistema completo (`qgem5_t` registra `MT.FREE`; `QUITAPP.APP` hace `shel_write(0,1,1,..)` + `appl_exit`): `MT.FREE` idéntico, vuelve a BASIC cada vez (~3 s por ciclo). `pexec`: 100 `Pexec(0)` de `HELLO5.PRG` (`PEXEC8.PRG`), todos devuelven 7 y `Malloc(-1)` no cambia. `keys`: 285 teclas seguidas en NOTEPAD (la cola de 16 descarta las que no caben, no se cuelga).
+- **Ratón sin autodetección** (decisión del usuario): `flp1_GEM_MOUSE` = `QIMSI`/`QIMI`/`KEYS`; sin fichero, teclado. Teclado: Ctrl+cursores (8 px, con Mays 2), Ctrl+Return clic, Ctrl+D doble clic (clics en cola, un paso por tic). Ctrl+Mays/Alt/Espacio+Return no llegan en Minerva. La tecla debe seguir pulsada cuando el sondeo la toma (`KEYROW`): las pruebas usan `hold_ms=400`.
+- Salir del AES: el shell debe pedir `shel_write(0, isgr, iscr=1, ..)` (con `iscr=0` ejecuta el programa en el acto); el Desktop de DRI no tiene Quit.
+- **Retirados (decisión del usuario):** `emu/` (qlemu y Musashi), `dist/*.img`, las pruebas del emulador (`test/gem*.txt`, `run_tests.sh`, `mkfonttest.sh`, `sqlux_gem.ini`) y las herramientas de los discos FAT (`tools/gembuild.py`, `gemdisks.py`, `fatimg.py`, `ppm2png.py`; `sysfont` pasó a `tools/common.py`). El `Makefile` queda con `ql`, `test` (fases 2-8 en js y min + `dri-check`), `dri`, `dri-check` y `clean`; los README se reescribieron para el port a QDOS.
 
 **Fase 9 — Opcionales (M).** Atrapar excepciones del propio trabajo con
 `MT.TRAPV` (solo ranuras 0-6; la tabla es por trabajo, así que no hace falta
@@ -785,12 +789,10 @@ funcionando sin tarjeta, GEMDOS ni disco directo) con rutas todavía tipo
 
 - **Plataforma de pruebas: sQLux** headless por MCP (los mismos `qtest.py` y
   ficheros `.ini` de Minix; `flp1` = directorio del anfitrión, `js.ini` para
-  JS, `sqlux.ini` para Minerva). `emu/qlemu` **deja de servir**: emula la
-  tarjeta, el WD1770 y no dispone de ficheros de QDOS en el anfitrión;
-  mantenerlo solo mientras se migra, y retirarlo en la fase 8.
-- Los CRC de pantalla de `test/run_tests.sh` se conservan (el VDI no cambia):
-  `gem01` (Desktop), menús/alert, fuentes, juegos, bloc de notas; se
-  recalculan si cambia la fuente o el fondo.
+  JS, `sqlux.ini` para Minerva). `emu/qlemu` **dejó de servir** (retirado en la fase 8): emulaba la
+  tarjeta, el WD1770 y no disponía de ficheros de QDOS en el anfitrión.
+- Los CRC de pantalla de las pruebas antiguas (`gem01`...) se retiraron con ellas; las pruebas de las
+  fases 5-8 comprueban pantalla encendida, CRC de la prueba de fuentes y capturas revisadas a ojo.
 - Pruebas nuevas: salir a BASIC y ejecutar `DIR`/`PRINT` (QDOS vivo);
   fugas (`MT.FREE` tras N ciclos); teclado largo; ficheros (crear/listar/
   renombrar/borrar en `flp1`, `ram1`); `Pexec` anidado y `Pterm`; nombres con

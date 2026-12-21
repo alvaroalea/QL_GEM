@@ -1,8 +1,0 @@
-# GEM with 384K: not enough, back to BASIC with "out of memory"
-ramtop 384
-tcrom TCROM
-disk 0 build/gem_boot.img
-reset
-run 5000
-key 57 0
-run 30000

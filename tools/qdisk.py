@@ -132,6 +132,8 @@ def main():
     for src in ('BIG6.FNT', 'PROP.FNT'):
         add(os.path.join(fdir, src), src.replace('.', '_'))
         fnts.append(src.replace('.', '_'))
+    # the mouse cannot be detected: QIMSI, QIMI or KEYS (Ctrl+cursors move, Ctrl+Return clicks)
+    add(None, 'GEM_MOUSE', b'KEYS\r\n')
     add(None, 'ASSIGN_SYS', ('; fonts for vst_load_fonts\r\n' + ''.join(n + '\r\n' for n in fnts)).encode())
 
     # DESKTOP_INF: the base one + the apps that were built

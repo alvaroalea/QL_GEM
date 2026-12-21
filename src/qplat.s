@@ -29,6 +29,7 @@ QIMSI_ACKB      equ     $FEDE
 M_NONE          equ     0
 M_QIMSI         equ     1
 M_QIMI          equ     2
+M_KEYS          equ     3               ; no mouse: Ctrl+cursors move the pointer, Ctrl+Return clicks
 KQ_SIZE         equ     16              ; key queue (words)
 
 ; ---- QDOS poll routine: A3 = system variables, called 50 times a second in
@@ -45,17 +46,18 @@ plat_init:
         move.l  a1,4(a0)
         moveq   #MT_LPOLL,d0
         trap    #1
-        ; ---- mouse
-        move.b  QIMSI_STAT,d0
-        btst    #4,d0                   ; QIMSI: the wheel flag is set
-        beq.s   .noqimsi
-        move.b  #M_QIMSI,q_mouse
+        ; ---- mouse: it cannot be detected, the file flp1_GEM_MOUSE says which one: QIMSI, QIMI
+        ; or KEYS (or no file): the keyboard
+        bsr     mouse_cfg               ; d0 = M_xxx
+        cmp.b   #M_QIMI,d0
+        bne.s   .nq
+        bsr     qimi_setup              ; (sets q_mouse)
         bra.s   .keys
-.noqimsi
-        cmp.b   #$FF,QIMI_BUT           ; QIMI: no button pressed
-        bne.s   .keys
-        bsr     qimi_setup
-.keys   bsr     key_load
+.nq     move.b  d0,q_mouse
+.keys   tst.b   q_mouse
+        bne.s   .kl
+        move.b  #M_KEYS,q_mouse
+.kl     bsr     key_load
         movem.l (sp)+,d0-d7/a0-a6
         rts
 
@@ -162,8 +164,33 @@ mouse_read:
         cmp.b   #M_QIMI,d0
         beq.s   .qimi
         cmp.b   #M_QIMSI,d0
-        beq.s   .qimsi
+        beq     .qimsi
+        cmp.b   #M_KEYS,d0
+        beq.s   .kmouse
         moveq   #0,d0
+        rts
+.kmouse move.l  q_kdx,d2                ; (written by key_poll, same job: no race)
+        clr.l   q_kdx
+        move.l  q_kdy,d3
+        clr.l   q_kdy
+        move.l  q_kmask,d4              ; click pattern (bit 0 first, a 1 above the last bit marks the end):
+        cmp.l   #1,d4                   ;   one step per tick, so that no state is skipped
+        bhi.s   .kg
+        tst.l   q_kpend                 ; nothing running: start the next queued click
+        beq.s   .kr
+        subq.l  #1,q_kpend
+        moveq   #5,d4
+.kg
+        move.l  q_tick,d1
+        cmp.l   q_kt0,d1
+        beq.s   .kr
+        move.l  d1,q_kt0
+        move.l  d4,d1
+        and.l   #1,d1
+        move.l  d1,q_kbtn
+        lsr.l   #1,d4
+        move.l  d4,q_kmask
+.kr     move.l  q_kbtn,d0
         rts
 .qimi   move.l  q_qvars,a0
         move.l  (a0),d2
@@ -308,7 +335,13 @@ key_poll:
         bsr     keyrow7
         move.l  d0,d5
         endif
-.tab    add.w   d4,d4
+.tab    cmp.b   #M_KEYS,q_mouse
+        bne.s   .tb
+        btst    #2,d5                   ; Ctrl held
+        beq.s   .tb
+        bsr     kmouse
+        beq     .l                      ; it was a mouse key
+.tb     add.w   d4,d4
         lea     q_ktab,a1
         move.w  0(a1,d4.w),d0
         beq     .l                      ; not mapped
@@ -325,6 +358,45 @@ key_poll:
         move.w  d2,kb_head
         bra     .l
 .x      rts
+
+; keyboard mouse (no QIMSI/QIMI): d4 = QDOS code, d5 = shift state, Ctrl held.
+; Ctrl+cursor = 8 pixels (with Shift 2), Ctrl+Return = click, Ctrl+D
+; = double click. Z set = the key was used
+kmouse: moveq   #8,d0
+        btst    #0,d5
+        beq.s   .st
+        moveq   #2,d0
+.st     cmp.b   #$C0,d4
+        beq.s   .lf
+        cmp.b   #$C8,d4
+        beq.s   .rt
+        cmp.b   #$D0,d4
+        beq.s   .up
+        cmp.b   #$D8,d4
+        beq.s   .dn
+        cmp.b   #$04,d4                 ; Ctrl+D (the code is 4, or the letter with Ctrl held)
+        beq.s   .dbl
+        move.b  d4,d0
+        or.b    #$20,d0
+        cmp.b   #'d',d0
+        beq.s   .dbl
+        cmp.b   #$0A,d4
+        bne.s   .no
+        addq.l  #1,q_kpend              ; Ctrl+Return: click = down, up (queued)
+        bra.s   .ok
+.dbl    addq.l  #2,q_kpend              ; Ctrl+D: double click
+        bra.s   .ok
+.lf     sub.l   d0,q_kdx
+        bra.s   .ok
+.rt     add.l   d0,q_kdx
+        bra.s   .ok
+.up     sub.l   d0,q_kdy
+        bra.s   .ok
+.dn     add.l   d0,q_kdy
+.ok     moveq   #0,d0
+        rts
+.no     moveq   #1,d0
+        rts
 
 ; d0 = Atari shift state from KEYROW(7): shift -> 3, ctrl -> 4, alt -> 8
 keyrow7:
@@ -359,6 +431,45 @@ kb_get: move.w  kb_tail,d1
         and.w   #KQ_SIZE-1,d1
         move.w  d1,kb_tail
         rts
+
+; the file flp1_GEM_MOUSE (text: QIMSI, QIMI or KEYS; upper or lower case) -> d0 = M_xxx
+; (M_KEYS if there is no file or it says anything else)
+mouse_cfg:
+        movem.l d1-d7/a0-a6,-(sp)
+        moveq   #M_KEYS,d7
+        moveq   #IO_OPEN,d0
+        moveq   #-1,d1
+        moveq   #1,d3                   ; old file
+        lea     q_mousename(pc),a0
+        trap    #2
+        tst.l   d0
+        bne.s   .x
+        move.l  a0,a4
+        clr.l   q_kbuf2
+        moveq   #IO_FSTRG,d0
+        move.w  #5,d2
+        moveq   #-1,d3
+        lea     q_kbuf2,a1
+        trap    #3                      ; (a short file: ERR_EF, the bytes read stay)
+        move.l  q_kbuf2,d1
+        or.l    #$20202020,d1           ; lower case
+        cmp.l   #'qims',d1
+        bne.s   .qi
+        moveq   #M_QIMSI,d7
+        bra.s   .c
+.qi     cmp.l   #'qimi',d1
+        bne.s   .c
+        moveq   #M_QIMI,d7
+.c      move.l  a4,a0
+        moveq   #IO_CLOSE,d0
+        trap    #2
+.x      move.l  d7,d0
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+q_mousename:
+        dc.w    14
+        dc.b    "flp1_GEM_MOUSE"
+        even
 
 ; the table of the file flp1_GEM_KEY, if there is one (516 bytes: GKY1 +
 ; 256 words); else the one built into the image stays

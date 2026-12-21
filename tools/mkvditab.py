@@ -2,7 +2,7 @@
 """mkvditab.py - data tables for the GEM VDI (gemsrc/gemvdi_tab.inc)
 
   font: the GEMPORT 6x6 font (the 6x10 system font is made from the QL ROM
-        font by tools/gembuild.py)
+        font by tools/qbuild.py)
   fill patterns: GEMPORT STYLES.H (dither 1-8, patterns 9-24, hatch 1-12)
 usage: mkvditab.py GEMPORT_OEM_DIR OUT.inc
 """

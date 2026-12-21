@@ -34,6 +34,12 @@ q_chan          rs.l    1
 q_plink         rs.l    2
 q_dummy         rs.l    2
 q_qvars         rs.l    1
+q_kdx           rs.l    1
+q_kdy           rs.l    1
+q_kt0           rs.l    1
+q_kmask         rs.l    1
+q_kbtn          rs.l    1
+q_kpend         rs.l    1
 q_mouse         rs.b    1
 q_pk            rs.b    1
 q_pbtn          rs.b    1

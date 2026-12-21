@@ -14,7 +14,8 @@ Q = os.path.join(ROOT, 'build', 'q')
 GEM = os.path.join(ROOT, 'gemport', 'gem')
 
 
-def populate(d):
+def populate(d, mouse='QIMI'):
+    open(os.path.join(d, 'GEM_MOUSE'), 'w').write(mouse + '\n')
     shutil.copy(os.path.join(Q, 'qgem5'), d)
     open(os.path.join(d, 'THIS_IS_A_LONG_NAME_FILE_TXT'), 'w').write('long name file\n')   # 28 characters
     open(os.path.join(d, 'HELLO_TXT'), 'w').write('hello from a .TXT\n')
