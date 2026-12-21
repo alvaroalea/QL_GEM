@@ -96,7 +96,15 @@ static int max_move(int dest_col)
     return m;
 }
 
-/* repintado parcial: solo lo que cambia (una columna entera por si cambia el solape, o un hueco de arriba) */
+static void layout(int c, CardCol *l)                           /* donde esta cada carta de la columna */
+{
+    int k, st = step_of(c);
+
+    l->n = ncol[c]; l->up = 0;
+    for (k = 0; k < ncol[c]; k++) l->y[k] = TABY + k * st;
+}
+
+/* repintado parcial: solo lo que cambia (un hueco de arriba, o una columna entera) */
 static void inv_loc(int loc)
 {
     if (loc < L_FREE) qm_win_invalidate(win, colx(loc), TABY, CARD_W, CH_ - TABY);
@@ -130,6 +138,18 @@ static void raw_move(int from, int to, int n)
     else { c = cards[0]; fnd[CARD_SUIT(c)]++; }
 }
 
+/* mueve las cartas y marca para repintar solo lo que cambia: de la primera carta de la columna que cambia hasta el final */
+static void apply(int from, int to, int n)
+{
+    CardCol of, ot, nc;
+
+    if (from < L_FREE) layout(from, &of);
+    if (to < L_FREE) layout(to, &ot);
+    raw_move(from, to, n);
+    if (from < L_FREE) { layout(from, &nc); card_col_inv(win, colx(from), &of, &nc, TABY); } else inv_loc(from);
+    if (to < L_FREE) { layout(to, &nc); card_col_inv(win, colx(to), &ot, &nc, TABY); } else inv_loc(to);
+}
+
 static int legal(int from, int to, int n)
 {
     int c, t;
@@ -152,8 +172,7 @@ static int do_move(int from, int to, int n)
     if (!legal(from, to, n)) return 0;
     if (to >= L_FND && from >= L_FND) return 0;
     desel();
-    raw_move(from, to, n);
-    inv_loc(from); inv_loc(to);
+    apply(from, to, n);
     if (nmoves < MAXH) { hist[nmoves].from = (u8)from; hist[nmoves].to = (u8)to; hist[nmoves].n = (u8)n; nmoves++; }
     return 1;
 }
@@ -163,26 +182,27 @@ static void undo(void)
     if (nmoves <= 0 || won) return;
     nmoves--;
     desel();
-    raw_move(hist[nmoves].to, hist[nmoves].from, hist[nmoves].n);
-    inv_loc(hist[nmoves].to); inv_loc(hist[nmoves].from);
+    apply(hist[nmoves].to, hist[nmoves].from, hist[nmoves].n);
 }
 
 static void draw(void)
 {
-    int i, k, y, n, c;
+    int i, k;
+    CardCol l;
 
-    qm_draw_begin(win, 1);
-    qm_color(QM_BLACK, QM_GREEN);
-    qm_erase(0, 0, CW_, CH_);
+    qm_draw_begin(win, 1);                                      /* (el fondo ya es el tapete verde) */
     for (i = 0; i < 4; i++) {
-        if (fc[i] >= 0) card_draw(colx(i), TOPY, fc[i]); else card_slot(colx(i), TOPY, -1);
+        if (qm_visible(colx(i), TOPY, CARD_W, CARD_H)) {
+            if (fc[i] >= 0) card_draw(colx(i), TOPY, fc[i]); else card_slot(colx(i), TOPY, -1);
+        }
         k = fnd[i];
-        if (k) card_draw(colx(4 + i), TOPY, i * 13 + k - 1); else card_slot(colx(4 + i), TOPY, i);
+        if (qm_visible(colx(4 + i), TOPY, CARD_W, CARD_H)) {
+            if (k) card_draw(colx(4 + i), TOPY, i * 13 + k - 1); else card_slot(colx(4 + i), TOPY, i);
+        }
     }
     for (i = 0; i < 8; i++) {
-        n = ncol[i];
-        if (!n) { card_slot(colx(i), TABY, -1); continue; }
-        for (k = 0; k < n; k++) { y = TABY + k * step_of(i); c = col[i][k]; card_draw(colx(i), y, c); }
+        layout(i, &l);
+        card_col_draw(colx(i), &l, col[i], TABY);
     }
     if (sel_loc >= 0) {                                         /* la seleccion se marca invirtiendo las cartas */
         if (sel_loc < L_FREE) {
@@ -269,6 +289,7 @@ int qfree_run(void)
     card_init();
     win = qm_win_new(S_FREECELL, 60, 16, CW_ + 3, CH_ + 17, QW_CLOSE);
     if (!win) return 2;
+    qm_win_background(win, QM_GREEN);
     seed = (long)(qm_ticks() & 0x7FFF) + 1;
     new_game(seed);
     while (!done) {
@@ -289,6 +310,7 @@ int qfree_run(void)
             else if (e.item == 5) done = 1;
             break;
         case QE_KEY:
+            if (e.key == 'r' || e.key == 'R') qm_win_invalidate(win, 0, 0, 0, 0);       /* redibujar todo */
             break;
         default: break;
         }

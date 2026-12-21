@@ -10,6 +10,12 @@
 QLROM ?= $(HOME)/kicad/QL_Ordago/ref/Minerva_1.98a1.bin
 QLANG ?= en                     # language of FONDO.APP: en or es
 
+# GEM on QDOS (no QICT card, no GEMDOS): build/q/gemql/ (flp1 for sQLux) and
+# build/q/gemql.img (QDOS 720K floppy). See GENonQDOS.md
+ql:
+	python3 tools/qbuild.py
+	python3 tools/qdisk.py
+
 all:
 	python3 tools/getkit.py
 	python3 tools/gembuild.py --rom $(QLROM) --lang $(QLANG)

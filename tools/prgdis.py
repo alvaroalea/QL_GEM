@@ -49,11 +49,14 @@ class Prg:
         rel = d[28 + t + da + s:]
         self.reloc_raw = rel
         self.relocs = []
+        self.pad = 0                      # zero bytes after the relocation table (CP/M records)
         if len(rel) >= 4:
             off = struct.unpack('>L', rel[:4])[0]
+            used = 4
             if off:
                 self.relocs.append(off)
                 for b in rel[4:]:
+                    used += 1
                     if b == 0:
                         break
                     if b == 1:
@@ -61,6 +64,7 @@ class Prg:
                     else:
                         off += b
                         self.relocs.append(off)
+            self.pad = len(rel) - used
         self.origin = path
 
 
@@ -268,11 +272,12 @@ class Item:
 
 
 class Writer:
-    def __init__(self, dis, name, ann=None, descr=''):
+    def __init__(self, dis, name, ann=None, descr='', notes=None):
         self.d = dis
         self.name = name
         self.ann = ann
         self.descr = descr
+        self.notes = notes or ({}, {})   # (function name -> lines, address -> comment): see read_notes
         self.img = dis.img
         self.T, self.N = dis.T, dis.N
         self.items = []
@@ -475,6 +480,10 @@ class Writer:
                     banner[seq[i][0]] = seq[i][1]
                     last = seq[i][1]
                 i = max(j, i + 1)
+        for nm_, lines_ in self.notes[0].items():     # a note on a label that is no function symbol (L_XXXX):
+            m_ = re.match(r'^L_([0-9A-Fa-f]{4,6})$', nm_)   # a header of its own for the routine that starts there
+            if m_ and int(m_.group(1), 16) not in d.symat and int(m_.group(1), 16) < T:
+                self.headers.setdefault(int(m_.group(1), 16), []).append((lines_, 'func'))
         for fa in starts:
             its = by_fn.get(fa, [])
             sym = d.symat[fa]
@@ -490,8 +499,13 @@ class Writer:
                 frame = d.dbgframe[fa]
                 lines = lines + ['frame: ' + ', '.join(
                     '%d(a6)=%s' % (k, v) for k, v in sorted(frame.items(), reverse=True))]
+            for nm in d.names.get(fa, [sym]):       # notes written by hand (--notes)
+                lines = lines + self.notes[0].get(nm, [])
             hdr = self.headers.setdefault(fa, [])
             hdr.append((lines, 'func'))
+            for it in its:
+                if it.addr in self.notes[1]:
+                    it.comment = self.notes[1][it.addr]
             prev = None
             for it in its:
                 ins = it.ins
@@ -557,7 +571,7 @@ class Writer:
                 else:
                     L.append('')
                     L.append(';' + '-' * 78)
-                    nm = d.names.get(a, ['?'])[0]
+                    nm = d.names.get(a, [self.lname(a)])[0]
                     L.append('; %s  ($%04x)' % (nm, a))
                     for x in lines:
                         L.append('; ' + x)
@@ -601,6 +615,8 @@ def write_sym(prg, dis, path):
     with open(path, 'w') as f:
         f.write('# symbol table of the program: name, type, value (label or #number)\n')
         f.write('hdr\t%d\t%d\t%d\t%d\n' % (prg.res1, prg.res2, prg.flags, prg.bsize))
+        if prg.pad:
+            f.write('pad\t%d\n' % prg.pad)
         for (name, ty, val), lab in zip(prg.syms, dis.symlab):
             if ty & 0x0700 == 0x0100:          # bss: fixed addresses
                 lab = None
@@ -618,6 +634,31 @@ def assemble(src, out, lst=None, base=0):
     return r.returncode, r.stdout + r.stderr
 
 
+def read_notes(path):
+    """the notes of a program, written by hand after reading its code (NAME.notes):
+         @function            the lines that follow go in the header of that function
+         $ADDR text           a comment on the instruction at that text address (hex)
+         # ...                not used
+       -> ({function: [lines]}, {address: text})"""
+    fn, at = {}, {}
+    cur = None
+    for l in open(path).read().split('\n'):
+        if l.startswith('#'):
+            continue
+        if l.startswith('@'):
+            cur = l[1:].strip()
+            fn.setdefault(cur, [])
+        elif l.startswith('$'):
+            a, _, t = l[1:].partition(' ')
+            at[int(a, 16)] = t.strip()
+        elif cur is not None and (l.strip() or fn[cur]):
+            fn[cur].append(l.rstrip())
+    for k in fn:
+        while fn[k] and not fn[k][-1]:
+            fn[k].pop()
+    return fn, at
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('prg')
@@ -627,6 +668,7 @@ def main():
     ap.add_argument('--csrc', help='GEM/3 sources (kit/gem3src): names and comments')
     ap.add_argument('--kind', default='', help='desktop or aes (which C sources)')
     ap.add_argument('--descr', default='', help='file with the description of the program')
+    ap.add_argument('--notes', default='', help='file with the notes written by hand (functions, instructions)')
     a = ap.parse_args()
     prg = Prg(a.prg)
     name = a.name or os.path.splitext(os.path.basename(a.prg))[0].lower()
@@ -638,10 +680,11 @@ def main():
     elif not os.path.exists(os.path.join(os.path.dirname(os.path.abspath(a.out)), 'gemdefs.inc')):
         raise SystemExit('gemdefs.inc is missing: give --csrc once')
     descr = open(a.descr).read().rstrip() if a.descr else ''
+    notes = read_notes(a.notes) if a.notes and os.path.exists(a.notes) else None
     dis = Dis(prg, ann)
     # iterate: whatever vasm does not reproduce is written raw
     for it in range(2000):
-        wr = Writer(dis, name, ann, descr)
+        wr = Writer(dis, name, ann, descr, notes)
         wr.build()
         wr.annotate()
         src = wr.render()

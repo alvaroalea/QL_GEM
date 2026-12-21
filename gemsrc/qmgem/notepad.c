@@ -3,35 +3,38 @@
  * alerts, the clipboard (the scrap folder) and a text file given on the
  * command line (the Desktop passes the document when a .TXT is opened).
  * Made after QMac's Notepad (qedit.c of QL_Mac) on qm_gem.c. Text in a gap
- * buffer; the 6x10 system font; 60 KB at most. C68. */
+ * buffer; the 6x10 system font; 60 KB at most. C68 with the 16 bit int of libgem: the
+ * positions in the text (up to 60000) are longs (pos_t). */
 #include "qm.h"
 #include QM_TEXTS(notepad)
 
-#define TXTMAX 60000
+#define TXTMAX 60000L
+typedef long pos_t;                      /* a position in the text */
 #define MAXL   4000
 #define LH     10
 #define CW     6
 
 static char *tb;                         /* the gap buffer: text, gap, text */
-static int  gs, ge, len;                 /* gap start, gap end; text length */
-static int  *ls, nl, maxw;               /* start of each line; lines; widest line (columns) */
-static int  cur, anc;                    /* cursor and anchor of the selection */
+static pos_t gs, ge, len;                /* gap start, gap end; text length */
+static pos_t *ls;                        /* start of each line */
+static int  nl, maxw;               /* start of each line; lines; widest line (columns) */
+static pos_t cur, anc;                   /* cursor and anchor of the selection */
 static int  topl, leftc, cols, rows, wantcol = -1;
 static int  modified, crlf = 1, caret_on = 1;
 static char path[128], fname[40], mask[128];
 static QWin *win;
 static char find_buf[30];
-static int  find_pos;
+static pos_t find_pos;
 
 static const char about_items[] = S_NP_ABOUT_ITEM;
 static const char menus[] = S_NP_MENUS;
 
 /* ---- the buffer */
-static int at(int p) { return (unsigned char)(p < gs ? tb[p] : tb[p + (ge - gs)]); }
+static int at(pos_t p) { return (unsigned char)(p < gs ? tb[p] : tb[p + (ge - gs)]); }
 
-static void gap_to(int p)
+static void gap_to(pos_t p)
 {
-    int n;
+    pos_t n;
 
     if (p < gs) {
         n = gs - p;
@@ -42,11 +45,12 @@ static void gap_to(int p)
     }
 }
 
-static int line_end(int i) { return (i + 1 < nl) ? ls[i + 1] - 1 : len; }
+static pos_t line_end(int i) { return (i + 1 < nl) ? ls[i + 1] - 1 : len; }
 
 static void scan(void)
 {
-    int p, col = 0, c;
+    pos_t p;
+    int col = 0, c;
 
     nl = 1; ls[0] = 0; maxw = 0;
     for (p = 0; p < len && nl < MAXL; p++) {
@@ -58,7 +62,7 @@ static void scan(void)
     if (col > maxw) maxw = col;
 }
 
-static int line_of(int pos)
+static int line_of(pos_t pos)
 {
     int a = 0, b = nl - 1, m;
 
@@ -69,9 +73,10 @@ static int line_of(int pos)
     return a;
 }
 
-static int col_of(int line, int pos)             /* display column of position pos in the line */
+static int col_of(int line, pos_t pos)           /* display column of position pos in the line */
 {
-    int p, col = 0, c;
+    pos_t p;
+    int col = 0, c;
 
     for (p = ls[line]; p < pos && p < len; p++) {
         c = at(p);
@@ -80,9 +85,10 @@ static int col_of(int line, int pos)             /* display column of position p
     return col;
 }
 
-static int pos_at(int line, int col)             /* the position in the line nearest to a display column */
+static pos_t pos_at(int line, int col)           /* the position in the line nearest to a display column */
 {
-    int p = ls[line], e = line_end(line), c, k = 0, nx;
+    pos_t p = ls[line], e = line_end(line);
+    int c, k = 0, nx;
 
     while (p < e) {
         c = at(p);
@@ -116,19 +122,27 @@ static void sliders(void)
 {
     int pos, size;
 
-    size = nl <= rows ? 1000 : rows * 1000 / nl;
-    pos = nl <= rows ? 1 : 1 + topl * 999 / (nl - rows);
-    qm_scroll(1, pos, size);
-    size = maxw <= cols ? 1000 : cols * 1000 / maxw;
-    pos = maxw <= cols ? 1 : 1 + leftc * 999 / (maxw - cols);
-    qm_scroll(0, pos, size);
+    static int lv[4] = { -1, -1, -1, -1 };         /* the last values: the AES redraws the bar for each one */
+
+    size = nl <= rows ? 1000 : (int)((long)rows * 1000 / nl);
+    pos = nl <= rows ? 1 : (int)(1 + (long)topl * 999 / (nl - rows));
+    if (pos != lv[0] || size != lv[1]) { lv[0] = pos; lv[1] = size; qm_scroll(1, pos, size); }
+    size = maxw <= cols ? 1000 : (int)((long)cols * 1000 / maxw);
+    pos = maxw <= cols ? 1 : (int)(1 + (long)leftc * 999 / (maxw - cols));
+    if (pos != lv[2] || size != lv[3]) { lv[2] = pos; lv[3] = size; qm_scroll(0, pos, size); }
 }
 
 static void set_title(void)
 {
+    static char last[60];                        /* the AES redraws the title bar each time */
     char t[60];
+    int i;
 
     sprintf(t, " %s%s ", fname[0] ? fname : S_NP_UNTITLED, modified ? " *" : "");
+    for (i = 0; t[i] && t[i] == last[i]; i++) ;
+    if (!t[i] && !last[i]) return;
+    for (i = 0; i < 59 && t[i]; i++) last[i] = t[i];
+    last[i] = 0;
     qm_win_title(win, t);
 }
 
@@ -165,7 +179,9 @@ static void reveal(void)                         /* scroll so that the cursor ca
 static void draw_line(int i, int y)
 {
     char s[100];
-    int p = ls[i], e = line_end(i), col = 0, n = 0, c, nx, a, b, x1, x2, sa, sb;
+    pos_t p = ls[i], e = line_end(i), a, b, sa, sb;
+    long x1, x2;
+    int col = 0, n = 0, c, nx;
 
     while (p < e && col < leftc + cols) {
         c = at(p++);
@@ -184,23 +200,25 @@ static void draw_line(int i, int y)
     if (sa != sb && sb > ls[i] && sa <= e) {     /* the selection on this line */
         a = sa > ls[i] ? sa : ls[i];
         b = sb < e ? sb : e;
-        x1 = (col_of(i, a) - leftc) * CW;
-        x2 = (col_of(i, b) - leftc) * CW + (sb > e ? CW : 0);
+        x1 = (long)(col_of(i, a) - leftc) * CW;
+        x2 = (long)(col_of(i, b) - leftc) * CW + (sb > e ? CW : 0);
         if (x1 < 0) x1 = 0;
-        if (x2 > x1) qm_invert(x1, y, x2 - x1, LH);
+        if (x2 > 600) x2 = 600;
+        if (x2 > x1) qm_invert((int)x1, y, (int)(x2 - x1), LH);
     }
 }
 
 static void caret_xor(void)
 {
-    int l, x, y;
+    int l, y;
+    long x;
 
     if (cur != anc) return;
     l = line_of(cur);
     if (l < topl || l >= topl + rows) return;
-    x = (col_of(l, cur) - leftc) * CW; y = (l - topl) * LH;
-    if (x < 0) return;
-    qm_invert(x, y, 2, LH);
+    x = (long)(col_of(l, cur) - leftc) * CW; y = (l - topl) * LH;
+    if (x < 0 || x > 600) return;
+    qm_invert((int)x, y, 2, LH);
 }
 
 static void draw(void)
@@ -234,10 +252,14 @@ static void after_text_change(void)
     sliders();
 }
 
-static void del_range(int a, int b)
+static void del_range(pos_t a, pos_t b)
 {
-    if (a > b) { int t = a; a = b; b = t; }
+    int one, l;
+
+    if (a > b) { pos_t t = a; a = b; b = t; }
     if (a == b) return;
+    one = line_of(a) == line_of(b);                  /* nothing is joined: only that line changes */
+    l = line_of(a);
     gap_to(a);
     ge += b - a;
     len -= b - a;
@@ -245,15 +267,17 @@ static void del_range(int a, int b)
     modified = 1;
     after_text_change();
     wantcol = -1;
-    inv_all();
+    if (one) inv_lines(l, l); else inv_all();
 }
 
 static int ins_text(const char *s, int n)
 {
-    int i;
+    int i, l, nl0, plain = 1;
 
     if (cur != anc) del_range(cur, anc);
     if (len + n >= TXTMAX - 1) { qm_info(S_NP_FULL); return 0; }
+    for (i = 0; i < n; i++) if (s[i] == '\n') plain = 0;
+    l = line_of(cur); nl0 = nl;
     gap_to(cur);
     for (i = 0; i < n; i++) tb[gs++] = s[i];
     len += n;
@@ -261,13 +285,13 @@ static int ins_text(const char *s, int n)
     modified = 1;
     after_text_change();
     wantcol = -1;
-    inv_all();
+    if (plain && nl == nl0) inv_lines(l, l); else inv_all();      /* a line of text: only that line */
     return 1;
 }
 
 static void sel_all(void) { anc = 0; cur = len; wantcol = -1; inv_all(); }
 
-static void move_to(int pos, int extend, int keep)
+static void move_to(pos_t pos, int extend, int keep)
 {
     int l0 = line_of(cur), l1;
 
@@ -305,7 +329,8 @@ static void do_copy(void)
 {
     char p[140], chunk[256];
     long h;
-    int a = cur < anc ? cur : anc, b = cur < anc ? anc : cur, n, i;
+    pos_t a = cur < anc ? cur : anc, b = cur < anc ? anc : cur;
+    int n, i;
 
     if (a == b) return;
     scrap_path(p);
@@ -324,7 +349,7 @@ static void do_paste(void)
 {
     char p[140], chunk[256];
     long h, n;
-    int pos;
+    pos_t pos;
 
     scrap_path(p);
     h = qg_fopen(p, 0);
@@ -370,8 +395,8 @@ static void set_name(const char *p)
 
 static int load_file(const char *p)
 {
-    long h, size, n;
-    int i, c, any = 0;
+    long h, size, n, i, c;
+    int any = 0;
     char *buf;
 
     h = qg_fopen(p, 0);
@@ -380,7 +405,7 @@ static int load_file(const char *p)
     qg_fseek(0L, (int)h, 0);
     if (size >= TXTMAX - 2) {
         char m[100];
-        sprintf(m, S_NP_TOO_BIG, TXTMAX / 1000);
+        sprintf(m, S_NP_TOO_BIG, (int)(TXTMAX / 1000));
         qg_fclose((int)h);
         qm_info(m);
         return 0;
@@ -394,7 +419,7 @@ static int load_file(const char *p)
         buf[c++] = buf[i];
     }
     n = c;
-    gs = (int)n; ge = TXTMAX; len = (int)n; cur = anc = 0; topl = leftc = 0;
+    gs = n; ge = TXTMAX; len = n; cur = anc = 0; topl = leftc = 0;
     crlf = any || n == 0;
     set_name(p);
     modified = 0; wantcol = -1;
@@ -407,7 +432,8 @@ static int save_file(const char *p)
 {
     long h;
     char chunk[400];
-    int a = 0, n, c;
+    pos_t a = 0;
+    int n, c;
 
     h = qg_fcreate(p, 0);
     if (h < 0) { qm_info(S_NP_CANT_SAVE); return 0; }
@@ -468,9 +494,10 @@ static int ask_save(void)                        /* 1 = go on, 0 = cancel */
 }
 
 /* ---- find */
-static int find_from(int from)
+static int find_from(pos_t from)
 {
-    int n = str_len_(find_buf), p, i;
+    int n = str_len_(find_buf), i;
+    pos_t p;
 
     if (!n) return 0;
     for (p = from; p + n <= len; p++) {
@@ -539,7 +566,8 @@ static void key(int k, int scan, int mods)
 
 static void click(int mx, int my, int mods)
 {
-    int l, pos, ox, oy;
+    int l, ox, oy;
+    pos_t pos;
     QEvent e;
 
     l = topl + my / LH;
@@ -563,14 +591,14 @@ static void scroll_event(QEvent *e)
     int vert = e->item == 0, k = e->key, a;
 
     if (vert) {
-        if (k == -1) topl = nl <= rows ? 0 : (e->x - 1) * (nl - rows) / 999;
+        if (k == -1) topl = nl <= rows ? 0 : (int)((long)(e->x - 1) * (nl - rows) / 999);
         else if (k == 0) topl -= rows - 1;
         else if (k == 1) topl += rows - 1;
         else if (k == 2) topl--;
         else if (k == 3) topl++;
     } else {
         a = k;
-        if (k == -1) leftc = maxw <= cols ? 0 : (e->x - 1) * (maxw - cols) / 999;
+        if (k == -1) leftc = maxw <= cols ? 0 : (int)((long)(e->x - 1) * (maxw - cols) / 999);
         else if (a == 4) leftc -= cols - 1;
         else if (a == 5) leftc += cols - 1;
         else if (a == 6) leftc--;
@@ -591,7 +619,7 @@ int main(int argc, char **argv)
 
     (void)argc;
     tb = bigbuf;
-    ls = (int *)(bigbuf + TXTMAX);
+    ls = (pos_t *)(bigbuf + TXTMAX);
     if (qm_init(S_NP_TITLE) < 0) return 1;
     qm_menus(menus);
     qm_help(about_items);

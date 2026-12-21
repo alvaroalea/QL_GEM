@@ -14,7 +14,20 @@ d_pblock        rs.l    5
 d_handle        rs.w    1
 d_buf           rs.b    40
 d_name          rs.b    40
+d_qtab          rs.l    1               ; QDOS: system table (basepage+$30)
 d_SIZE          rs.b    0
+
+; With QDOS defined (GEM on QDOS, GENonQDOS.md) the VDI is called through the table
+; of the system (basepage+$30, +4) instead of trap #2
+VDITRAP macro
+        ifd     QDOS
+        movea.l d_qtab(a4),a0           ; (a0 is not live after d1 = the parameter block)
+        movea.l 4(a0),a0
+        jsr     (a0)
+        else
+        trap    #2
+        endc
+        endm
 
 ; vdi opcode, nptsin, nintin (handle in contrl[6])
 VDI     macro
@@ -26,12 +39,19 @@ VDI     macro
         lea     d_pblock(a4),a0
         move.l  a0,d1
         move.w  #$73,d0
-        trap    #2
+        VDITRAP
         endm
 
 start:
+        ifd     QDOS
+        movea.l 4(sp),a0
+        move.l  $30(a0),d0
+        else
+        moveq   #0,d0
+        endc
         lea     stack_end(pc),sp
         lea     appdata(pc),a4
+        move.l  d0,d_qtab(a4)
         ; parameter block
         lea     d_pblock(a4),a0
         lea     d_contrl(a4),a1
@@ -254,7 +274,7 @@ gtext:
         lea     d_pblock(a4),a0
         move.l  a0,d1
         move.w  #$73,d0
-        trap    #2
+        VDITRAP
         movem.l (sp)+,d0-d7/a0-a2
         rts
 

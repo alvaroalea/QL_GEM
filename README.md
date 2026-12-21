@@ -246,8 +246,8 @@ botones y casillas, eventos con `evnt_multi`, alertas y una caja de texto
 (`form_do`). El reloj de 1/50 s es la función 12 de la BIOS (privada).
 
 Se construyen con el compilador C de QMac (`c68`, xtc68: `qcc` debe estar en el
-PATH; si no está, `make` se salta los juegos): `tools/mkgame.py` compila a
-ensamblador, `tools/c68asm.py` lo pasa a sintaxis de vasm (`qm_rt.s`: arranque,
+PATH; si no está, `make` se salta los juegos): `tools/mkgame.py` (sobre `tools/mkgem.py`) compila a
+ensamblador, `tools/c68asm.py` lo pasa a sintaxis de vasm (`rtl.s` de libgem: arranque,
 aritmética de 32 bits, trampas del AES/VDI y funciones de cadena), lo ensambla a
 tres direcciones para sacar las reubicaciones y escribe un programa GEMDOS. Idioma
 con `make QLANG=es` (por defecto `en`).
@@ -270,7 +270,7 @@ línea de órdenes, que el arranque del programa pasa a `main`). Está en el dis
 RAM y en `gem_sys.img`. El selector de ficheros es el del AES (`fsel_input`, el «ITEM SELECTOR»). Ojo:
 GEMDOS presta a un programa toda la memoria y el AES hace `Malloc` para ese
 diálogo, así que si el programa no la devuelve `fsel_input` vuelve sin mostrar
-nada; el arranque de los programas hechos con `qm_rt.s` hace `Mshrink` a su
+nada; el arranque de los programas (`rtl.s` de libgem) hace `Mshrink` a su
 tamaño (los de DRI lo hacen en su `APSTART`). No hay fuentes proporcionales, ni
 ajuste de línea, ni imprimir.
 

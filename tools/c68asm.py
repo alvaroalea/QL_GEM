@@ -7,9 +7,10 @@ c68asm.py - c68 (xtc68) assembler output -> one vasm (Motorola syntax) file
 RT.s is hand written vasm code (it goes first: the entry point). Each c68 file
 has its own local labels (I_n): they get a prefix per file. The sections are
 put in order: all the code, the data (strings, tables) and the variables
-(zeroed), then an 8K stack (label stack_top): the program is one block.
+(zeroed), then the stack (8K or C68ASM_STACK bytes; label stack_top): the program is one block.
 c68 helper routines (.Xlmul ...) become X_lmul ... (qm_rt.s).
 """
+import os
 import re
 import sys
 
@@ -55,7 +56,7 @@ def conv_file(path, k):
 
     def lab(t):
         t = re.sub(r'\bI_(\d+)', r'%s\1' % pre, t)
-        return t.replace('.X', 'X_')
+        return t.replace('.X', 'X_').replace('.Y', 'Y_')
     for line in open(path):
         line = line.rstrip('\n')
         if line.startswith('!') or not line.strip():
@@ -106,9 +107,9 @@ def main():
         o.write('\n'.join(text) + '\n        even\n')
         o.write('; ---- data\n')
         o.write('\n'.join(data) + '\n        even\n')
-        o.write('; ---- variables\n')
+        o.write('; ---- variables\nbss_start:\n')
         o.write('\n'.join(bss) + '\n        even\n')
-        o.write('        ds.b    8192\nstack_top:\n        ds.w    1\n_bigbuf:\n')   # (the program's bss, if any, goes here)
+        o.write('        ds.b    %d\nstack_top:' % int(os.environ.get('C68ASM_STACK', '8192')) + '\n        ds.w    1\n_bigbuf:\n')   # (the program's bss, if any, goes here)
 
 
 main()

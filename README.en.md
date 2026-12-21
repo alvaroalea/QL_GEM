@@ -242,7 +242,7 @@ check boxes, events with `evnt_multi`, alerts and a text box (`form_do`). The
 
 They are built with QMac's C compiler (`c68`, xtc68: `qcc` must be in the PATH;
 if it is not, `make` skips the games): `tools/mkgame.py` compiles to assembler,
-`tools/c68asm.py` turns that into vasm syntax (`qm_rt.s`: start-up, 32 bit
+`tools/c68asm.py` turns that into vasm syntax (`rtl.s` of libgem: start-up, 32 bit
 arithmetic, AES/VDI traps and string functions), assembles it at three
 addresses to find the relocations and writes a GEMDOS program. Language with
 `make QLANG=es` (default `en`).
@@ -263,7 +263,7 @@ name comes in the command line, which the program's start-up passes to `main`).
 It is on the RAM disk and on `gem_sys.img`. The file selector is the AES's (`fsel_input`, the "ITEM SELECTOR"). Note:
 GEMDOS lends a program all the memory and the AES does a `Malloc` for that
 dialog, so if the program does not give it back `fsel_input` returns without
-showing anything; the start-up of the programs made with `qm_rt.s` does an
+showing anything; the start-up of the programs (`rtl.s` of libgem) does an
 `Mshrink` to their size (DRI's do it in their `APSTART`). No proportional
 fonts, no word wrap, no printing.
 

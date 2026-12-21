@@ -46,6 +46,12 @@ bcsy            rs.w    1
 bcdy            rs.w    1
 bng             rs.w    1
 bsb             rs.w    1
+bpl             rs.w    1               ; blit: plane of the destination
+bcnt            rs.w    1               ; blit: lines left
+bssz            rs.l    1               ; blit: bytes between source lines (signed)
+bdsz            rs.l    1               ; and between destination lines
+bsoff           rs.l    1               ; offset of the first source group
+bdoff           rs.l    1               ; and of the first destination group
 bop             rs.w    1
 ff_pen          rs.w    1
 fsrc            rs.b    F_SIZE

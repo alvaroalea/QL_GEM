@@ -232,7 +232,7 @@ un cerrojo `in_vdi`.
   `Malloc` de las aplicaciones. Se devuelve todo al salir.
 - `Malloc/Mfree/Mshrink`: asignador propio (primer hueco libre, ~200 líneas),
   con la misma semántica que usan hoy AES y Desktop (Mshrink al arrancar
-  para devolver la memoria sobrante, como `qm_rt.s`).
+  para devolver la memoria sobrante, como `rtl.s` de libgem).
 - `Pexec` (modos "cargar y ejecutar" y "cargar sin ejecutar", los que usan
   el AES/Desktop): leer el `.PRG` (cabecera `$601A`, segmentos, tabla de
   reubicación de DRI en el formato de long-words), reservar TPA, rellenar la
@@ -343,7 +343,7 @@ lo68...) hacen `trap #1` en su propio código (sin fuentes desensambladas): se
 toolchain del anfitrión (vasm, xtc68/`qcc` como ya hace `tools/mkgame.py`,
 o gcc 16 m68k). Un toolchain **nativo** (compilar a bordo sobre QOS) queda
 para más adelante, una vez estable QOS. Los juegos de `gemsrc/qmgem` solo necesitan cambiar los
-envoltorios de `qm_rt.s`.
+arranque de `rtl.s`.
 
 ---------------------------------------------------------------------------
 
@@ -643,7 +643,7 @@ letra, `qsys_tab+16`). Hecho y comprobado en sQLux (JS y Minerva):
   `_wildcmp` reescrita: `*`, `?`, listas con comas, `.`≡`_`, `*.*`≡todo).
 - `DESKTOP_QL.INF` (unidades `FLP1`, `FLP2`, `RAM1`, `WIN1`; asociaciones `*_APP`,
   `*_PRG`, `NOTEPAD_APP` para `*_TXT`). `NOTEPAD.APP` se construye para QDOS
-  (`mkgame.py --qdos`: `qm_rt.s` llama por la tabla del sistema, sin traps; función
+  (`mkgame.py`: el arranque de libgem llama por la tabla del sistema, sin traps; función
   QOS `$FF` = contador de 50 Hz). Doble clic en un `.TXT` lo abre en NOTEPAD
   (comprobado con captura: el título muestra el nombre largo y el texto).
 - `test/phase6.py` 4/4 PASS (JS y Min), `test/phase5.py` PASS (JS y Min).
@@ -658,11 +658,110 @@ hasta 36 caracteres, DTA y `FNODE` ensanchados; QOS deja de ocultar nombres);
 6.3 extensión con `_`; 6.4 unidades `FLP1_`; 6.5 `DESKTOP.INF`, asociaciones por
 extensión y apertura de un `.TXT`; 6.6 copiar/borrar/crear en `WIN1_`.
 
-**Fase 7 — Aplicaciones y discos (M).** Envoltorios de `qm_rt.s` y
-`mkgame.py`, apps de `gemsrc/qmgem`, `RCS`, discos nuevos con
-`tools/mkqldisk.py` (imagen QDOS de 720K con `boot`, `gem`, `GEM_RSC`,
-`DESKTOP_APP`, `DESKTOP_INF`, fuentes `*_FNT`, `ASSIGN_SYS`, `WALLPAPR_DAT`),
-y directorio para sQLux. Retirar `gem_boot/gem_sys/gem_dev*.img`.
+**Fase 7 — Aplicaciones y discos (M). HECHA el 2026-12-21, con los límites de abajo.**
+Aplicaciones, bibliotecas y discos nuevos (imagen QDOS de 720K con `boot`, `qgem5`,
+`GEM_PRG`, `GEM_RSC`, `DESKTOP_APP`, `DESKTOP_INF`, fuentes `*_FNT`, `ASSIGN_SYS`,
+`WALLPAPR_DAT`; y el directorio para sQLux).
+
+*Qué es QOS (aclaración de diseño, 2026-12-21).* Quitar GEMDOS quitó el **núcleo** (trap #1,
+BIOS, discos, hardware), no la **interfaz**: QOS (`src/qos.s`) es la API de GEMDOS (mismos números
+de función, mismo convenio de pila) hecha sobre QDOS. Por eso el código C de DRI y los programas
+del kit con fuente se portan recompilando, sin tocar las llamadas `Fopen`, `Fread`, `Pexec`…;
+solo cambian los nombres de fichero (`FLP1_`, `_`, 36 caracteres).
+
+*Estado de la fase 7.* `make ql` (= `tools/qbuild.py` + `tools/qdisk.py`) genera
+`build/q/gemql/` y `build/q/gemql.img`:
+- **libgem** (`gemsrc/libgem`): la biblioteca de C de GEM, **la misma para el compilador
+  cruzado y para el nativo** (C K&R y ensamblador 68000; con fuentes). Sustituye a los
+  `AESBIND.A`, `VDIBIND.A`, `LIBE.A`/`LIBF.A`, `CLIB`, `GEMDOSIF.O`, `APSTART.O` y `GEMBIND` de DRI,
+  que solo existían como objeto:
+  - AES (`aes_*.c`): el `GEMBIND.C` del kit del Desktop 2.3 (GPL, Caldera) troceado por grupos;
+    `graf_growbox`/`graf_shrinkbox`, que el Desktop trae comentadas, reactivadas (DOODLE las usa).
+  - VDI (`vdi_*.c`): escrito en C a partir del desensamblado de `VDIBIND.A` (`tools/aobjdis.py`).
+    Convenio verificado: los arrays `contrl/intin/ptsin/intout/ptsout` son **de la aplicación**
+    (los define el programa; `vdi_vars.c` solo se enlaza si no), `vdi()` apunta `pblock` a ellos
+    sin copiar. Incluye `mul_div`, `smul_div`, `umul_div`, `vec_len` (y versiones en mayúsculas).
+  - `dosbind.c` (`dos_*` sobre `gemdos()`), `clib.c` (cadenas y copias), `gemdos.s`
+    (convenio `DOS_ERR`/`DOS_AX`), `apstart.s` (`drawaddr` de los objetos de usuario), `rtl.s`
+    (arranque con `Mshrink`, tabla del sistema, aritmética de 32 bits).
+  - **Coma flotante** (lo que eran `LIBE.A`/`LIBF.A`): `fp.c` (IEEE simple y doble por software,
+    algoritmos de `softdf.c` de QL_MINIX, redondeo al par, sin denormales), `fpglue.s` (los
+    `.Ydfadd`, `.Xdfcmp`… que genera c68 — los argumentos los saca la rutina — sobre las
+    funciones de C) y `m_*.c` (`<math.h>`: `sin cos tan asin acos atan atan2 sinh cosh tanh exp log
+    log10 pow sqrt fabs floor ceil fmod ldexp frexp modf`, de `math.c` de QL_MINIX, una función
+    por módulo para enlazar solo las que se usan). Comprobado contra la FPU del anfitrión:
+    `test/prg/fptest.c`, `test/phase7.py js fp` (+ − × ÷ exactos en 36 pares, comparaciones,
+    float, conversiones, funciones de `<math.h>` a 1e-13).
+- **`tools/mkgem.py`**: `mkgem.py -o X.APP X.c` compila con `qcc -Qint=16` (c68 por defecto
+  tiene `int` de 32 bits; con `-Qint=16` es de 16, como `WORD` de `portab.h` de DRI; lo
+  verificado), enlaza solo los módulos de libgem que hacen falta (poda por símbolos) y escribe
+  el `.PRG`/`.APP` con tabla de reubicación. **La pila y las variables no van en el fichero**: están
+  en el campo bss de la cabecera (DOODLE.APP 36302 → 26824 bytes, HELLO 19 KB → 10 KB, NOTEPAD
+  49 KB → 30 KB). `--bss N`, `--stack N`, `--map` (tabla de símbolos).
+- **HELLO y DOODLE se compilan desde `HELLO.C` y `DOODLE.C`** (`gemsrc/apps`, de los discos de
+  desarrollo de `gemport/dev`, con `doodle.h` generado por `tools/def2h.py` desde el `.DEF`),
+  no desde el binario. Se descartó el desensamblado de estos dos (`gemsrc/dri/hello.*`,
+  `doodle.*` eliminados).
+- **Los juegos y NOTEPAD** (`gemsrc/qmgem`) se compilan con `mkgame.py` (envoltorio de
+  `mkgem.py`), con el `int` de 16 bits y **sobre libgem**: `qm_gem.c` (la API `qm_*` de QL_Mac)
+  llama a los enlaces de libgem (`gem_if`, `appl_init`, `vdi_op`, `vdi`) y usa sus arrays
+  (`int_in`, `contrl`…), y el arranque y la aritmética son los de `rtl.s`. `qm_rt.s` (arranque
+  y aritmética duplicados, con el camino de traps del Atari), `qm_glue.s` y el selector de
+  ficheros propio (código muerto: `qm_fsel` usa el del AES) se eliminaron; `qm_libc.c` trae
+  `sprintf` (los `int` ocupan 2 bytes en la lista de argumentos), `memset/memcpy/strlen` y las
+  llamadas de fichero sobre `gemdos()`. Auditoría de 16 bits: NOTEPAD usa `pos_t` (= long) para
+  posiciones del texto (hasta 60000) y cuentas con `long` en los cálculos de barras; el
+  resto no pasa de 32767.
+- **Redibujado** (`qm_gem.c`, `cards.c`, `qsol.c`, `qfree.c`, `notepad.c`): el puntero se oculta
+  mientras se dibuja (`graf_mouse` off/on en `qm_draw_begin/end`; antes quedaban restos del
+  cursor sobre las cartas); `qm_win_background` evita rellenar de blanco antes del tapete verde;
+  `qm_visible`/`qm_clip` omiten lo que no se ve. Las cartas son mapas de bits en memoria
+  (36×46, plano negro + plano rojo) que se generan por software la primera vez y se dibujan con
+  uno o dos `vrt_cpyfm` (`qm_mono`) en lugar de ~9 llamadas (borrar, marco, texto, iconos);
+  una columna solapada solo vuelca las filas que se ven. Al mover cartas solo se invalida desde
+  la primera carta de la columna que cambia (`card_col_inv`), no la columna entera. El J/Q/K
+  ya no llevan el símbolo pequeño extra junto al grande. NOTEPAD invalida solo la línea que
+  cambia al teclear, no actualiza título ni barras si no han cambiado. Medido con
+  `profile_*` de sQLux: la ventana de FreeCell tardaba 4,3 s en redibujarse entera; con el volcado de
+  `gemvdi_blit.s` rehecho (direcciones de línea incrementales, copia sin desplazar, bucles cortos para los grupos centrales según el modo) tarda 2,6 s pero un movimiento de cartas solo
+  repinta 2-3 cartas. Comprobado (JS): tras 14 clics aleatorios el resultado incremental es
+  idéntico píxel a píxel al de un redibujado completo (tecla `R` en los juegos de cartas).
+- **FONDO** (el editor del fondo, `gemsrc/apps/fondo.s`, `QDOS=1`).
+- **RCS, DATE, TIME y SIZE68**: no hay fuente de C. No se parchea el binario: se *desensambla*
+  a un fuente que reensambla byte a byte al original (`tools/prgdis.py`, `tools/gemdri.py
+  gen|check`, `gemsrc/dri/`), con nombres de función de su tabla de símbolos y notas escritas
+  a mano (`NAME.notes`); `tools/qpatch.py` aplica el parche QDOS al fuente (los `trap #1`/`#2`
+  pasan por la tabla del sistema leída de la basepage `+$30`; en RCS la extensión usa `_`) y
+  `prgbuild.py` lo recompila. `check` da los 7 programas de DRI desensamblados idénticos a los
+  de GEMPORT. (DATE y TIME vienen rellenos con ceros hasta 640 bytes, registros de CP/M.)
+- Consola TOS en QOS para los programas de consola: `Cconout`, `Cconws`, `Cconin`…,
+  `Fwrite`/`Fread` sobre los handles 0, 1, 2, -1 abren una ventana QDOS `CON_512x256a0x0`;
+  al terminar se muestra «[Press a key]». Reloj: `Tgetdate`/`Tsetdate`/`Tgettime`/`Tsettime`.
+- Corregidos al portar: `read_file` del VDI (suponía que `d1`/`a1` sobrevivían a `qos_call`;
+  cargaba una sola fuente) y `_gemdos` de libgem (no conservaba `a2`, que c68 usa como
+  variable de registro: `DOODLE` perdía el puntero del buffer de deshacer y pintaba el fondo
+  verde en vez de la ventana blanca; se vio con la tabla de símbolos de `mkgem.py --map`).
+- Herramientas de ingeniería inversa: `tools/aobjdis.py` (lista y desensambla módulos de las
+  bibliotecas `.A` de DRI: cabecera de 28 bytes tras la marca `FF 65`, objeto Alcyon con
+  reubicación por palabra), `tools/def2h.py` (`.DEF` del RCS a cabecera de C).
+
+`test/phase7.py` (JS y Minerva): arranque desde el directorio y desde la imagen; las 6
+fuentes (`test/fonttest.s`, CRC de pantalla); el reloj (`test/prg/clock7.s`); DATE, TIME y
+SIZE68 en la consola (`test/prg/execsz.s`); cada aplicación como shell (NOTEPAD, MINES,
+KLONDIKE, FREECELL, HELLO, DOODLE, RCS, FONDO; con capturas revisadas); y `fp` (coma flotante
+de libgem contra la FPU del anfitrión). A mano, en JS: doble clic en `KLONDIKE_APP`
+lo lanza desde el Desktop.
+**Límites:** no se ha comprobado que al salir de un juego se vuelva al Desktop; RCS solo
+se ha visto arrancar y DOODLE no se ha probado dibujando ni cargando/guardando; DATE/TIME
+no se han lanzado desde el Desktop; las etiquetas de la vista de iconos con nombres de 36
+caracteres se pisan; la compilación **nativa** (c68 en el QL) aún no se ha hecho: libgem
+está escrita para ello (fuentes en C y ensamblador de vasm; el convenio de llamada de c68 es
+el mismo), pero falta portar `mkgem.py` y la cadena de ensamblado; **no se han retirado**
+`gem_boot/gem_sys/gem_dev*.img` ni `emu/` (siguen siendo el camino con QICT/GEMDOS hasta la
+fase 8: borrarlos es decisión del usuario). Un detalle de c68 (no de libgem): en una expresión
+como `(i < n) + 2*(d1 > d2) + 4*(f1 > f2)` tras una llamada con argumentos pendientes emite el
+`lea` que los saca antes de recuperar el temporal y el resultado sale mal; se vio en el
+test y se evita sacando la expresión a una función.
 
 **Fase 8 — Pruebas completas y matriz de ROM (M).** JS, Minerva 1.98, sin TK2,
 memoria 640K/768K/4MB, ciclos de arranque y salida, estrés de `Pexec`

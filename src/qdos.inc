@@ -57,3 +57,8 @@ E_NMFIL         equ     -49
 E_WRITF         equ     -10
 FS_FLUSH       equ     65
 FS_HEADS       equ     70              ; a1 = 14 byte header, d2 = 14
+; console and clock (QOS: Cconws, Fwrite to the console, Tsetdate...)
+IO_PEND         equ     0               ; -> d0 = 0 if a byte is waiting
+IO_FLINE        equ     2               ; d2 = max bytes, a1 = buffer -> d1 = count (with the LF)
+IO_SBYTE        equ     5               ; d1.b = byte
+MT_SCLCK        equ     20              ; d1 = seconds since 1961-01-01

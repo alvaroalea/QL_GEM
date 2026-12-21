@@ -1,5 +1,5 @@
 /* qm.h -- the part of QMac's API (QL_Mac/src/sdk/qm.h) that the games use,
- * on top of GEM's AES and VDI (qm_gem.c). C68: int = 4 bytes, short = 2.
+ * on top of GEM's AES and VDI (qm_gem.c). C68 with -Qint=16 (libgem): int = 2 bytes, long = 4.
  * Differences from QMac: windows are GEM windows; the menus are GEM's; the
  * controls (label, button, check box) are drawn by qm_gem.c; the colours are
  * QMac's (0 black 1 red 2 green 3 white). */
@@ -68,6 +68,10 @@ void  qm_win_title(QWin *w, const char *title);
 void  qm_win_invalidate(QWin *w, int x, int y, int cw, int ch);   /* cw <= 0: all */
 void  qm_draw_begin(QWin *w, int update);
 void  qm_draw_end(void);
+void  qm_win_background(QWin *w, int color);  /* the colour an update starts with (default white) */
+int   qm_visible(int x, int y, int w, int h); /* does it touch the area being redrawn? */
+void  qm_clip(int x, int y, int w, int h);    /* narrow the clip to this part of the update */
+void  qm_clip_reset(void);
 void  qm_color(int fg, int bg);
 void  qm_fill(int x, int y, int w, int h, const u8 *pat8);
 void  qm_erase(int x, int y, int w, int h);
@@ -76,6 +80,7 @@ void  qm_line(int x0, int y0, int x1, int y1);
 void  qm_text(int x, int y, const char *s);
 void  qm_invert(int x, int y, int w, int h);
 void  qm_bits(int x, int y, int w, int h, const u8 *rows, int stride, int off, int fg, int bg);
+void  qm_mono(int x, int y, int w, int h, const u8 *rows, int stride, int fg, int bg);   /* bitmap in memory (even address and stride), bg -1: transparent */
 int   qm_yesno(const char *msg);
 void  qm_info(const char *msg);
 int   qm_prompt(const char *msg, char *buf, int max);
@@ -98,7 +103,7 @@ void  qm_win_size(QWin *w, int *cw, int *ch);                    /* size of the 
  * -1 for the slider, then x = position 1..1000. QE_RESIZE: rect.w/h = the new content.
  * QE_KEY: item = the scan code, mods bit 0 shift, 1 control, 2 alt. */
 
-/* GEMDOS (qm_rt.s) */
+/* GEMDOS (QOS, qm_libc.c) */
 long  qg_fopen(const char *name, int mode);
 long  qg_fcreate(const char *name, int attr);
 long  qg_fread(int h, long n, void *buf);
@@ -106,9 +111,6 @@ long  qg_fwrite(int h, long n, const void *buf);
 void  qg_fclose(int h);
 long  qg_fseek(long off, int h, int mode);
 int   qg_dgetdrv(void);
-void  qg_fsetdta(void *dta);
-long  qg_fsfirst(const char *name, int attr);
-long  qg_fsnext(void);
 int   qm_scrap(char *dir);                       /* the clipboard folder (with the final \) */
 extern char bigbuf[];                            /* zeroed memory after the program (notepad) */
 

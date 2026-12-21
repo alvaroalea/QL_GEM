@@ -1,0 +1,11 @@
+# notes on TIME.PRG, written reading the code (tools/prgdis.py --notes)
+@_main
+main(basepage): the same shape as DATE.PRG. With a command line of more than 6 characters it reads
+hour, minute and second (get_num x 3) and calls Tsettime(hour << 11 | minute << 5 | (second + 1) / 2);
+an error ends with "Invalid time" and Pterm(1). Then Tgettime and it prints "h:m:s" with put_num.
+@_get_num
+get_num(char **p): see DATE.PRG.
+@_put_num
+put_num(n): see DATE.PRG (no padding: 7:21:6).
+@_bdos
+bdos(function, argument): see DATE.PRG.

@@ -36,6 +36,7 @@ msg             rs.w    8               ; the message buffer
 tile            rs.b    64
 pwords          rs.w    8
 path            rs.b    24
+qtab            rs.l    1               ; QDOS: the system table (basepage+$30)
 d_SIZE          rs.b    0
 
 DLG_X           equ     98
@@ -53,6 +54,28 @@ TRK_Y           equ     35              ; the track of the scroll bar
 TRK_H           equ     67
 SL_H            equ     TRK_H*7/20      ; the slider (7 of the 20 presets)
 SL_RANGE        equ     TRK_H-SL_H
+
+; With QDOS defined (GEM on QDOS, GENonQDOS.md) there are no traps: the calls go
+; through the table of the system, whose address is in the basepage at +$30
+; (+0 GEMDOS = QOS, +4 VDI/AES). a4 = appdata; a0/a1 are free at those places.
+GEMDOS  macro
+        ifd     QDOS
+        movea.l qtab(a4),a1
+        movea.l (a1),a1
+        jsr     (a1)
+        else
+        trap    #1
+        endc
+        endm
+GEMAES  macro
+        ifd     QDOS
+        movea.l qtab(a4),a1
+        movea.l 4(a1),a1
+        jsr     (a1)
+        else
+        trap    #2
+        endc
+        endm
 
 AES     macro                           ; op, ints in, ints out, addr in, addr out
         move.w  #\1,ctl(a4)
@@ -74,8 +97,15 @@ VDI     macro                           ; op, points, ints, sub function
 
 app_base:
 start:
+        ifd     QDOS
+        movea.l 4(sp),a0                ; the basepage
+        move.l  $30(a0),d0              ; the table of the system
+        else
+        moveq   #0,d0
+        endc
         lea     stack_end(pc),sp
         lea     appdata(pc),a4
+        move.l  d0,qtab(a4)
         lea     aes_pb(a4),a0
         lea     ctl(a4),a1
         move.l  a1,(a0)+
@@ -152,7 +182,7 @@ start:
         VDI     101,0,0,0               ; v_clsvwk
         AES     19,0,1,0,0              ; appl_exit
         clr.w   -(sp)                   ; Pterm0
-        trap    #1
+        GEMDOS
 .halt   bra     .halt
 
 ; ---- calls
@@ -165,7 +195,7 @@ aes_call:
 .own    lea     aes_pb(a4),a0
         move.l  a0,d1
         move.w  #$C8,d0
-        trap    #2
+        GEMAES
         movem.l (sp)+,d1-d7/a0-a6
         rts
 vdi_call:
@@ -174,7 +204,7 @@ vdi_call:
         lea     vdi_pb(a4),a0
         move.l  a0,d1
         move.w  #$73,d0
-        trap    #2
+        GEMAES
         movem.l (sp)+,d1-d7/a0-a6
         rts
 
@@ -753,7 +783,7 @@ apply:
         clr.w   -(sp)                   ; Fcreate(path, 0)
         pea     path(a4)
         move.w  #$3C,-(sp)
-        trap    #1
+        GEMDOS
         addq.l  #8,sp
         tst.l   d0
         bmi     .nf
@@ -762,11 +792,11 @@ apply:
         move.l  #16,-(sp)
         move.w  d3,-(sp)
         move.w  #$40,-(sp)
-        trap    #1
+        GEMDOS
         lea     12(sp),sp
         move.w  d3,-(sp)                ; Fclose
         move.w  #$3E,-(sp)
-        trap    #1
+        GEMDOS
         addq.l  #4,sp
 .nf     move.w  #3,ain(a4)              ; the desktop is painted again
         clr.w   ain+2(a4)

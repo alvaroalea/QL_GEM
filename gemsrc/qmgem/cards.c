@@ -28,35 +28,153 @@ void card_init(void)
         }
 }
 
-void card_draw(int x, int y, int c)
-{
-    int s = CARD_SUIT(c), r = CARD_RANK(c), col = CARD_RED(c) ? QM_RED : QM_BLACK;
+/* ---- the images of the cards
+ * A card is drawn with one or two blits from a bitmap in memory (36 x 46, 3 words per row): the black plane
+ * (frame, and the symbols of a black card) in replace mode, and for a red card the red plane in transparent mode.
+ * Each image is made in software the first time the card is drawn (rank text with a 5x7 font of this file, the
+ * suit with suit8). A column of overlapped cards only blits the rows that are seen. */
+#define IW    3                                   /* words per row */
+#define IMGW  (CARD_H * IW)
 
-    qm_color(QM_BLACK, QM_WHITE);
-    qm_erase(x, y, CARD_W, CARD_H);
-    qm_frame(x, y, CARD_W, CARD_H);
-    qm_color(col, QM_WHITE);
-    qm_text(x + 3, y + 3, rank_txt[r]);
-    qm_bits(x + CARD_W - 11, y + 3, 8, 8, suit8[s], 1, 0, col, -1);
-    if (r >= 10) {
-        qm_text(x + CARD_W / 2 - 3, y + 30, rank_txt[r]);
-        qm_bits(x + CARD_W / 2 - 8, y + 14, 16, 16, big[s], 2, 0, col, -1);
-        qm_bits(x + 3, y + 14, 8, 8, suit8[s], 1, 0, col, -1);
-    } else {
-        qm_bits(x + CARD_W / 2 - 8, y + 18, 16, 16, big[s], 2, 0, col, -1);
-    }
-    qm_color(QM_BLACK, QM_WHITE);
+static u16 cb[52][IMGW], cr[52][IMGW];             /* black plane, red plane of each face */
+static u16 back_b[IMGW], back_g[IMGW];             /* the back: black frames, green hatch */
+static u8  built[52], back_built;
+
+static const u8 glyph5[14][7] = {                  /* A 2 3 4 5 6 7 8 9 1 0 J Q K; 5 bits a row */
+    { 0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11 }, { 0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F },
+    { 0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E }, { 0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02 },
+    { 0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E }, { 0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E },
+    { 0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08 }, { 0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E },
+    { 0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C }, { 0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E },
+    { 0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E }, { 0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C },
+    { 0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D }, { 0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11 }
+};
+
+static void px(u16 *im, int x, int y) { im[y * IW + (x >> 4)] |= (u16)(0x8000U >> (x & 15)); }
+
+static void box(u16 *im, int x0, int y0, int w, int h)      /* 1 pixel outline */
+{
+    int i;
+
+    for (i = 0; i < w; i++) { px(im, x0 + i, y0); px(im, x0 + i, y0 + h - 1); }
+    for (i = 0; i < h; i++) { px(im, x0, y0 + i); px(im, x0 + w - 1, y0 + i); }
 }
 
-void card_back(int x, int y)
+static void text5(u16 *im, int x, int y, const char *t)
 {
-    qm_color(QM_BLACK, QM_WHITE);
-    qm_erase(x, y, CARD_W, CARD_H);
-    qm_frame(x, y, CARD_W, CARD_H);
-    qm_color(QM_GREEN, QM_WHITE);
-    qm_fill(x + 3, y + 3, CARD_W - 6, CARD_H - 6, hatch);
-    qm_color(QM_BLACK, QM_WHITE);
-    qm_frame(x + 2, y + 2, CARD_W - 4, CARD_H - 4);
+    int r, k, g;
+
+    for (; *t; t++, x += 6) {
+        g = *t == 'A' ? 0 : *t >= '2' && *t <= '9' ? *t - '1' : *t == '1' ? 9 : *t == '0' ? 10 :
+            *t == 'J' ? 11 : *t == 'Q' ? 12 : 13;
+        for (r = 0; r < 7; r++)
+            for (k = 0; k < 5; k++)
+                if ((glyph5[g][r] >> (4 - k)) & 1) px(im, x + k, y + r);
+    }
+}
+
+static void icon8(u16 *im, int x, int y, int s)
+{
+    int r, k;
+
+    for (r = 0; r < 8; r++)
+        for (k = 0; k < 8; k++)
+            if ((suit8[s][r] >> (7 - k)) & 1) px(im, x + k, y + r);
+}
+
+static void icon16(u16 *im, int x, int y, int s)            /* the suit at double size */
+{
+    int r, k;
+
+    for (r = 0; r < 8; r++)
+        for (k = 0; k < 8; k++)
+            if ((suit8[s][r] >> (7 - k)) & 1) {
+                px(im, x + 2 * k, y + 2 * r); px(im, x + 2 * k + 1, y + 2 * r);
+                px(im, x + 2 * k, y + 2 * r + 1); px(im, x + 2 * k + 1, y + 2 * r + 1);
+            }
+}
+
+static void build_face(int c)
+{
+    int s = CARD_SUIT(c), r = CARD_RANK(c);
+    u16 *ink = CARD_RED(c) ? cr[c] : cb[c];
+
+    box(cb[c], 0, 0, CARD_W, CARD_H);
+    text5(ink, 3, 4, rank_txt[r]);
+    icon8(ink, CARD_W - 11, 3, s);
+    if (r >= 10) {
+        text5(ink, CARD_W / 2 - 3, 31, rank_txt[r]);
+        icon16(ink, CARD_W / 2 - 8, 14, s);
+    } else icon16(ink, CARD_W / 2 - 8, 18, s);
+    built[c] = 1;
+}
+
+static void build_back(void)
+{
+    int x, y;
+
+    box(back_b, 0, 0, CARD_W, CARD_H);
+    box(back_b, 2, 2, CARD_W - 4, CARD_H - 4);
+    for (y = 3; y < CARD_H - 3; y++)
+        for (x = 3; x < CARD_W - 3; x++)
+            if ((hatch[y & 7] >> (7 - (x & 7))) & 1) px(back_g, x, y);
+    back_built = 1;
+}
+
+/* the first vh rows of the card at (x, y) (vh >= CARD_H: all of it) */
+void card_draw_part(int x, int y, int c, int vh)
+{
+    if (vh > CARD_H) vh = CARD_H;
+    if (!built[c]) build_face(c);
+    qm_mono(x, y, CARD_W, vh, (const u8 *)cb[c], IW * 2, QM_BLACK, QM_WHITE);
+    if (CARD_RED(c)) qm_mono(x, y, CARD_W, vh, (const u8 *)cr[c], IW * 2, QM_RED, -1);
+}
+
+void card_draw(int x, int y, int c) { card_draw_part(x, y, c, CARD_H); }
+
+void card_back_part(int x, int y, int vh)
+{
+    if (vh > CARD_H) vh = CARD_H;
+    if (!back_built) build_back();
+    qm_mono(x, y, CARD_W, vh, (const u8 *)back_b, IW * 2, QM_BLACK, QM_WHITE);
+    qm_mono(x, y, CARD_W, vh, (const u8 *)back_g, IW * 2, QM_GREEN, -1);
+}
+
+void card_back(int x, int y) { card_back_part(x, y, CARD_H); }
+
+void card_col_draw(int x, const CardCol *l, const int *cards, int slot_y)
+{
+    int k, vh;
+
+    if (!l->n) {
+        if (qm_visible(x, slot_y, CARD_W, CARD_H)) card_slot(x, slot_y, -1);
+        return;
+    }
+    for (k = 0; k < l->n; k++) {
+        vh = k + 1 < l->n ? l->y[k + 1] - l->y[k] : CARD_H;
+        if (vh > CARD_H) vh = CARD_H;
+        if (!qm_visible(x, l->y[k], CARD_W, vh)) continue;
+        if (k < l->up) card_back_part(x, l->y[k], vh); else card_draw_part(x, l->y[k], cards[k], vh);
+    }
+}
+
+/* what changed between two layouts of the same column: from the first card that is not
+ * where it was (or does not show the same side) to the end of the longest of the two */
+void card_col_inv(QWin *w, int x, const CardCol *o, const CardCol *c, int slot_y)
+{
+    int k, m = o->n < c->n ? o->n : c->n, y0, y1;
+
+    for (k = 0; k < m; k++)
+        if (o->y[k] != c->y[k] || (k < o->up) != (k < c->up)) break;
+    if (k >= o->n && k >= c->n) return;                    /* the same */
+    if (k < o->n && k < c->n) y0 = o->y[k] < c->y[k] ? o->y[k] : c->y[k];
+    else y0 = k < o->n ? o->y[k] : c->y[k];
+    if (k == 0) y0 = slot_y < y0 ? slot_y : y0;
+    y1 = 0;
+    if (o->n) y1 = o->y[o->n - 1] + CARD_H;
+    if (c->n && c->y[c->n - 1] + CARD_H > y1) y1 = c->y[c->n - 1] + CARD_H;
+    if (!o->n || !c->n) { if (slot_y + CARD_H > y1) y1 = slot_y + CARD_H; }
+    qm_win_invalidate(w, x, y0, CARD_W, y1 - y0);
 }
 
 void card_slot(int x, int y, int suit)

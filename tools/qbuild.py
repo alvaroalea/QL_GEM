@@ -105,6 +105,14 @@ def main():
     subprocess.run([sys.executable, os.path.join(common.HERE, 'prgbuild.py'),
                     os.path.join(common.ROOT, 'test', 'prg', 'hello5.s'),
                     os.path.join(out, 'HELLO5.PRG'), '--tmp', out], check=True)
+    subprocess.run([sys.executable, os.path.join(common.HERE, 'mkgem.py'), '-o', os.path.join(out, 'FPTEST.PRG'),
+                    os.path.join(common.ROOT, 'test', 'prg', 'fptest.c')], check=True)
+    subprocess.run([sys.executable, os.path.join(common.HERE, 'prgbuild.py'),
+                    os.path.join(common.ROOT, 'test', 'prg', 'clock7.s'),
+                    os.path.join(out, 'CLOCK7.PRG'), '--tmp', out], check=True)
+    subprocess.run([sys.executable, os.path.join(common.HERE, 'prgbuild.py'),
+                    os.path.join(common.ROOT, 'test', 'prg', 'execsz.s'),
+                    os.path.join(out, 'EXECSZ.PRG'), '--tmp', out], check=True)
     q4 = {'Q4DRV': ord(os.environ.get('Q4DRV', 'A'))}
     if 'Q4MASK' in os.environ:
         q4['Q4MASK'] = int(os.environ['Q4MASK'])
@@ -118,11 +126,20 @@ def main():
     # phase 5: the AES and the Desktop for QDOS (tools/qpatch.py) and the image
     qp = os.path.join(out, 'qpatch')
     subprocess.run([sys.executable, os.path.join(common.HERE, 'qpatch.py'), qp], check=True)
-    for src, prg in (('gem_q.s', 'GEM.PRG'), ('desktop_q.s', 'DESKTOP.APP')):
+    # (and the example programs of the kit without source: DATE, TIME, SIZE68, RCS)
+    for src, prg in (('gem_q.s', 'GEM.PRG'), ('desktop_q.s', 'DESKTOP.APP'),
+                     ('date_q.s', 'DATE.PRG'), ('time_q.s', 'TIME.PRG'), ('size68_q.s', 'SIZE68.PRG'),
+                     ('rcs_q.s', 'RCS.PRG')):
         tmp = os.path.join(qp, prg)          # (the listings b0.lst / b10000.lst stay for debugging)
         os.makedirs(tmp, exist_ok=True)
         subprocess.run([sys.executable, os.path.join(common.HERE, 'prgbuild.py'),
                         os.path.join(qp, src), os.path.join(out, prg), '--tmp', tmp], check=True)
+    # the examples of the kit that have their C source (HELLO.C, DOODLE.C): compiled with c68
+    # and linked with libgem (gemsrc/libgem, tools/mkgem.py)
+    for c, prg in (('hello.c', 'HELLO.APP'), ('doodle.c', 'DOODLE.APP')):
+        subprocess.run([sys.executable, os.path.join(common.HERE, 'mkgem.py'),
+                        '-o', os.path.join(out, prg), os.path.join(common.ROOT, 'gemsrc', 'apps', c),
+                        '-I', os.path.join(common.ROOT, 'gemsrc', 'apps')], check=True)
     # the apps of the Desktop: NOTEPAD for the QDOS runtime (no traps)
     subprocess.run([sys.executable, os.path.join(common.HERE, 'mkgame.py'), 'notepad',
                     os.path.join(out, 'NOTEPAD.APP'), 'en', '--qdos'], check=True)

@@ -47,12 +47,37 @@ qos_ptret:                              ; the program returned: exit code 0
 qos_pexit:                              ; d0 = exit code
         move.l  qos_pctx,sp
         move.l  d0,-(sp)
+        bsr     qos_conend              ; a program that wrote on the console: the user reads it first
         move.l  qos_cur_pd,d1
         bsr     qos_freepd
         move.l  (sp)+,d0
         move.l  (sp)+,qos_cur_pd
         move.l  (sp)+,qos_pctx
         rts                             ; (to the caller of qos_prun)
+
+; the console of a TOS program (qos.s): "[Press a key]", a key, and the window is closed
+; (the Desktop repaints the screen; GEM does not keep it)
+qos_conend:
+        move.l  qos_conch,d0
+        beq.s   .x
+        lea     qos_conmsg(pc),a5
+.m      move.b  (a5)+,d1
+        beq.s   .k
+        move.l  qos_conch,a0
+        bsr     qos_putc
+        bra.s   .m
+.k      move.l  qos_conch,a0
+        moveq   #IO_FBYTE,d0
+        moveq   #-1,d3
+        trap    #3
+        move.l  qos_conch,a0
+        clr.l   qos_conch
+        moveq   #IO_CLOSE,d0
+        trap    #2
+.x      rts
+qos_conmsg:
+        dc.b    10,"[Press a key]",0
+        even
 
 ; frees every block owned by d1
 qos_freepd:

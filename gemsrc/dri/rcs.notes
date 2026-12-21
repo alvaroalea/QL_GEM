@@ -1,0 +1,22 @@
+# notes on RCS.PRG, written reading the code (tools/prgdis.py --notes)
+@__start
+C startup of DRI: Mshrink and main. Pterm0 at the end.
+@_crystal
+crystal(pb): the AES call (trap #2, d0 = $C8). On QDOS: a call through the system table.
+@_gemdos
+gemdos(function, args...): trap #1 (the shorter version of the DRI library: no error translation).
+@_trap
+trap(function, args...): GEMDOS with the error convention of the DRI library: _DOS_ERR is 0 and _DOS_AX
+the function; if the result is negative _DOS_ERR = 1 and _DOS_AX the error. The file functions of
+the program (dos_ope, dos_rea, ...) go through it.
+@_r_to_xf
+r_to_xf(name, ext): the name of the resource file with its extension replaced by ext (it is how
+the .DEF and .H names are made): looks backwards for the extension separator and copies ext after it.
+In the original the separator is ".", on QDOS it is "_" (tools/qpatch.py).
+@_rsc_tit
+rsc_tit(): the title of the window of the resource: the name of the file up to the extension separator
+("." in the original, "_" on QDOS).
+@_get_fil
+get_fil(): asks for a .RSC file (pattern "*.RSC"), opens it and reads it.
+@_gsx1
+gsx1 / vdi: the VDI call (d0 = $73, trap #2). On QDOS: the system table.

@@ -1,0 +1,41 @@
+# notes on SIZE68.PRG, written reading the code (tools/prgdis.py --notes)
+@__start
+CP/M-68K runtime of DRI: saves the basepage (B_0000) and the end of the program (B_0004), takes the
+command line (basepage + $80: length byte, text) and calls the init of the C library (L_04DA), then
+Pterm(0). L_0082 and L_009E are the "no memory" and "abort" exits: the second one writes the message
+of L_2492 with Cconws ($09) and ends with Pterm(1).
+@L_04DA
+init of the C library: sets up stdio (L_1E6E), opens "CON:" three times with L_10A6 (standard input,
+output and error: the handles of the console), ends the command line with a NUL and calls L_097C, which
+splits it into argc / argv and calls main (L_00EC).
+@L_00EC
+main(argc, argv): "ABORT.  Usage is:  size68 file_name_list" if there is no file. For each name of
+the list: opens it (L_0448); "Cannot open %s." on error; prints the name; reads the first word (getw,
+L_04A8): $601A is "Contiguous", $601B is "Non-contiguous", another one "Not a program file." Then it prints
+the lengths of .text, .data, .bss and the symbol table, and the start of .text; reads the flag word (getw) and prints
+"No relocation information in file." or "File is relocatable."; if the magic was $601B also the start of .data
+and .bss. Closes the file with fclose (L_0E26).
+@L_026E
+print_line(text): one line of the report: reads a long from the file (getl, L_0462) and prints it
+with printf("\t%s= %6ld\t%8lx\n", text, value, value).
+@L_02FC
+open_file(name, mode, ...): the C library: looks for a free FILE (table L_266E, 16 entries of 14 bytes)
+and opens it according to the first letter of the mode: "w" creates (L_0CDC), "a" opens and seeks to the end (L_0FA8,
+L_10F0; it creates the file if it does not exist) and "r" opens (L_0FA8). Returns the FILE or 0.
+@L_0448
+fopen(name, mode): open_file(name, mode, 0).
+@L_0462
+getl(fp): four bytes with getc (L_0636): the long of the header, in the order they come.
+@L_04A8
+getw(fp): two bytes with getc: a word.
+@L_0542
+fatal(text): the C library error exit: puts the text with Cconws ($09) and Pterm(-1).
+@L_05A8
+printf(format, ...): vfprintf (L_1162) on the standard output (the FILE L_267C).
+@L_05EA
+puts(string): the characters and a newline to the standard output (putc, L_165E).
+@L_0E26
+fclose(fp): flushes and frees the buffer of the FILE, closes the handle (L_0E7E).
+@L_242E
+gemdos(function, args...): the trap #1; the return address is kept in B_0028. On QDOS it is a call through
+the system table. The read and write of the FILEs (L_23B6, L_23F2) are Fread ($3F) and Fwrite ($40) with it.

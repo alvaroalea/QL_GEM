@@ -55,20 +55,23 @@ gd_close:
         endif
 
 ; a0 = path, a1 = buffer, d1 = size -> d0 = bytes read (< 0: error)
+; qos_call changes d0-d2/a0-a1 (the GEMDOS rule), so what has to survive goes on the
+; stack; d1, d2 and a1 come back as they were (the callers use them)
 read_file:
-        movem.l d2/a1,-(sp)
-        move.l  d1,d2
+        movem.l d1-d2/a1,-(sp)          ; (sp) d1 = size, 4(sp) d2, 8(sp) a1 = buffer
         bsr     gd_open
         tst.l   d0
         bmi     .x
-        move.w  d0,-(sp)
-        move.l  a1,a0
+        move.w  d0,-(sp)                ; the handle: now 2(sp) d1, 10(sp) a1
+        move.l  2(sp),d1
+        move.l  10(sp),a0
         bsr     gd_read
-        move.l  d0,d2
-        move.w  (sp)+,d0
+        move.l  d0,-(sp)                ; the count
+        move.w  4(sp),d0
         bsr     gd_close
-        move.l  d2,d0
-.x      movem.l (sp)+,d2/a1
+        move.l  (sp)+,d0
+        addq.l  #2,sp
+.x      movem.l (sp)+,d1-d2/a1
         rts
 
 ; copies the string a2 to a0; leaves a0 at the NUL

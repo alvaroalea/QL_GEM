@@ -121,7 +121,13 @@ qos_exit:
         clr.l   (a5)
 .nh     addq.l  #4,a5
         dbra    d6,.h
-        lea     qos_dtab,a5
+        move.l  qos_conch,d0            ; the console of the TOS programs
+        beq.s   .nc
+        move.l  d0,a0
+        moveq   #IO_CLOSE,d0
+        trap    #2
+        clr.l   qos_conch
+.nc     lea     qos_dtab,a5
         moveq   #QOS_NDTA-1,d6
 .d      move.l  4(a5),d0
         beq.s   .nd
@@ -244,13 +250,22 @@ QF      macro
         endm
 qos_fntab:
         QF      $00,qf_pterm0
-        QF      $02,qf_none
+        QF      $01,qf_conin
+        QF      $02,qf_cconout
         QF      $05,qf_none
         QF      $06,qf_none
+        QF      $07,qf_conin
+        QF      $08,qf_conin
+        QF      $09,qf_cconws
+        QF      $0B,qf_cconis
         QF      $0E,qf_dsetdrv
         QF      $19,qf_dgetdrv
         QF      $1A,qf_fsetdta
         QF      $20,qf_super
+        QF      $2A,qf_tgetdate
+        QF      $2B,qf_tsetdate
+        QF      $2C,qf_tgettime
+        QF      $2D,qf_tsettime
         QF      $36,qf_dfree
         QF      $39,qf_dcreate
         QF      $3A,qf_ddelete
@@ -685,6 +700,10 @@ qf_fclose:
 ; Fread(handle.w, count.l, buffer.l) -> bytes read
 qf_fread:
         move.w  (a6),d0
+        cmp.w   #-1,d0
+        beq     qos_conread
+        cmp.w   #2,d0
+        bls     qos_conread             ; handles 0..2 and -1: the console
         bsr     qos_h2ch
         tst.l   d0
         beq.s   .bad
@@ -727,6 +746,10 @@ qf_fread:
 ; Fwrite(handle.w, count.l, buffer.l) -> bytes written
 qf_fwrite:
         move.w  (a6),d0
+        cmp.w   #-1,d0
+        beq     qos_conwrite
+        cmp.w   #2,d0
+        bls     qos_conwrite
         bsr     qos_h2ch
         tst.l   d0
         beq.s   .bad
@@ -917,6 +940,230 @@ qf_fdatime:
         rts
 .err    bra     qos_err
 .bad    moveq   #E_IHNDL,d0
+        rts
+
+; ---------------------------------------------------------------- console
+; The TOS programs (DATE, TIME, SIZE68...) write on the console: Cconws, Cconout, Fwrite to
+; the handles 0..2 / -1. There is no console in the GEM screen, so the first use opens a
+; QDOS window over the whole screen (CON_512x256a0x0) and clears it; the Desktop repaints
+; it afterwards (GEM does not keep the screen). CR is dropped: the QDOS newline is LF.
+qos_con:                                ; -> a0 = the channel, d0 = 0 / a QDOS error
+        move.l  qos_conch,d0
+        beq.s   .open
+        move.l  d0,a0
+        moveq   #0,d0
+        rts
+.open   moveq   #IO_OPEN,d0
+        moveq   #-1,d1
+        moveq   #0,d3                   ; old (a console is always "old")
+        lea     qos_connm(pc),a0
+        trap    #2
+        tst.l   d0
+        bne.s   .x
+        move.l  a0,qos_conch
+        moveq   #SD_CLEAR,d0
+        moveq   #-1,d3
+        trap    #3
+        move.l  qos_conch,a0
+        moveq   #0,d0
+.x      rts
+qos_connm:
+        dc.w    15
+        dc.b    "CON_512x256a0x0"
+        even
+
+; a0 = the channel, d1.b = the character (the registers of the trap are not kept: a0 is)
+qos_putc:
+        cmp.b   #13,d1
+        beq.s   .x
+        cmp.b   #9,d1                   ; TAB: spaces up to the next column of 8 (the QDOS console has no tabs)
+        beq.s   .tab
+        cmp.b   #10,d1
+        bne.s   .nl
+        clr.w   qos_concol
+        bra.s   .o
+.nl     cmp.b   #32,d1
+        blo.s   .o
+        addq.w  #1,qos_concol
+.o      moveq   #IO_SBYTE,d0
+        moveq   #-1,d3
+        trap    #3
+.x      rts
+.tab    move.l  a0,a4                   ; (a4: kept by the traps)
+.t      moveq   #32,d1
+        bsr.s   qos_putc
+        move.l  a4,a0
+        move.w  qos_concol,d0
+        and.w   #7,d0
+        bne.s   .t
+        rts
+
+; Cconout(char.w)
+qf_cconout:
+        bsr     qos_con
+        tst.l   d0
+        bne.s   .x
+        move.b  1(a6),d1
+        bsr     qos_putc
+        moveq   #0,d0
+.x      rts
+
+; Cconws(string.l)
+qf_cconws:
+        bsr     qos_con
+        tst.l   d0
+        bne.s   .x
+        move.l  a0,a4
+        move.l  (a6),a5
+.l      move.b  (a5)+,d1
+        beq.s   .e
+        move.l  a4,a0
+        bsr     qos_putc
+        bra.s   .l
+.e      moveq   #0,d0
+.x      rts
+
+; Fwrite(handle.w, count.l, buffer.l) to the console -> count
+qos_conwrite:
+        bsr     qos_con
+        tst.l   d0
+        bne.s   .x
+        move.l  a0,a4
+        move.l  2(a6),d5
+        move.l  6(a6),a5
+        move.l  d5,d6
+        tst.l   d5
+        ble.s   .e
+.l      move.b  (a5)+,d1
+        move.l  a4,a0
+        bsr     qos_putc
+        subq.l  #1,d5
+        bgt.s   .l
+.e      move.l  d6,d0
+.x      rts
+
+; Fread(handle.w, count.l, buffer.l) from the console: a line (QDOS gives it with the LF)
+qos_conread:
+        bsr     qos_con
+        tst.l   d0
+        bne.s   .x
+        move.l  2(a6),d2
+        move.l  6(a6),a1
+        moveq   #IO_FLINE,d0
+        moveq   #-1,d3
+        trap    #3
+        tst.l   d0
+        bne.s   .err
+        move.l  d1,d0
+.x      rts
+.err    bra     qos_err
+
+; Cconin / Crawcin / Cnecin: a key (Cconin echoes it) -> d0 = the character
+qf_conin:
+        bsr     qos_con
+        tst.l   d0
+        bne.s   .x
+        move.l  a0,a4
+        move.w  -2(a6),d5               ; (the function number the dispatcher left before the arguments)
+        moveq   #IO_FBYTE,d0
+        moveq   #-1,d3
+        trap    #3
+        tst.l   d0
+        bne.s   .err
+        moveq   #0,d0
+        move.b  d1,d0
+        cmp.w   #1,d5
+        bne.s   .x
+        move.l  d0,d5
+        move.l  a4,a0
+        bsr     qos_putc
+        move.l  d5,d0
+.x      rts
+.err    bra     qos_err
+
+; Cconis: -1 if a key is waiting, 0 if not
+qf_cconis:
+        bsr     qos_con
+        tst.l   d0
+        bne.s   .x
+        moveq   #IO_PEND,d0
+        moveq   #0,d3
+        trap    #3
+        tst.l   d0
+        bne.s   .no
+        moveq   #-1,d0
+        rts
+.no     moveq   #0,d0
+.x      rts
+
+; ---------------------------------------------------------------- date and time
+qos_now:                                ; -> d0 = DOS date << 16 | time
+        moveq   #MT_RCLCK,d0
+        trap    #1
+        move.l  d1,d0
+        bra     secs2dos
+
+qf_tgetdate:
+        bsr     qos_now
+        swap    d0
+        and.l   #$FFFF,d0
+        rts
+qf_tgettime:
+        bsr     qos_now
+        and.l   #$FFFF,d0
+        rts
+
+; Tsetdate(date.w) / Tsettime(time.w): the other half stays as it is; a wrong value is E_ERROR
+qf_tsetdate:
+        move.w  (a6),d4
+        move.w  d4,d0                   ; month 1..12, day 1..31, year to 2099 (7 bits from 1980)
+        lsr.w   #5,d0
+        and.w   #$F,d0
+        beq.s   .bad
+        cmp.w   #12,d0
+        bhi.s   .bad
+        move.w  d4,d0
+        and.w   #$1F,d0
+        beq.s   .bad
+        bsr     qos_now
+        swap    d4                      ; new date in the high word, the time as it is
+        move.w  d0,d4
+        move.l  d4,d0
+        bra.s   qos_setclk
+.bad    moveq   #E_ERROR,d0
+        rts
+qf_tsettime:
+        move.w  (a6),d4
+        move.w  d4,d0
+        lsr.w   #8,d0
+        lsr.w   #3,d0
+        cmp.w   #23,d0
+        bhi.s   .bad
+        move.w  d4,d0
+        lsr.w   #5,d0
+        and.w   #$3F,d0
+        cmp.w   #59,d0
+        bhi.s   .bad
+        move.w  d4,d0
+        and.w   #$1F,d0
+        cmp.w   #29,d0
+        bhi.s   .bad
+        bsr     qos_now
+        swap    d0                      ; the date of now, the new time
+        move.w  d0,d4                   ; (d4.w = the date)
+        move.w  (a6),d0
+        swap    d4
+        move.w  d0,d4
+        move.l  d4,d0
+        bra.s   qos_setclk
+.bad    moveq   #E_ERROR,d0
+        rts
+qos_setclk:                             ; d0 = DOS date << 16 | time -> the QDOS clock
+        bsr     dos2secs
+        move.l  d0,d1
+        moveq   #MT_SCLCK,d0
+        trap    #1
+        moveq   #0,d0
         rts
 
 ; ---------------------------------------------------------------- drives

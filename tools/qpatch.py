@@ -539,6 +539,46 @@ _gemdos:
     return p.t
 
 
+# ---------------------------------------------------------------------------
+# the example programs of the kit (DATE, TIME, SIZE68, RCS): the same
+# change as the AES and the Desktop, on their reassemblable sources (gemsrc/dri/NAME.s)
+QTAB1 = ('; ---- system table of the QDOS port (basepage +$30); see tools/qpatch.py\n'
+         '_qtab:  dc.l    0\n')
+EXAMPLES = ('date', 'time', 'size68', 'rcs')
+
+
+def example(name, text):
+    import re
+    p = Patcher(text)
+    # --- the table of the system, from the basepage: where each program starts
+    if name in ('date', 'time'):              # no startup: main(basepage), 8(a6)
+        p.sub('_main:\n        link    a6,#-12\n',
+              '_main:\n        link    a6,#-12\n        movea.l 8(a6),a0\n        move.l  $30(a0),_qtab.l\n')
+    elif name == 'size68':                    # CP/M-68K runtime: basepage at 4(a7)
+        p.sub('        movea.l 4(a7),a0\n        move.l  a0,B_0000.l\n',
+              '        movea.l 4(a7),a0\n        move.l  a0,B_0000.l\n        move.l  $30(a0),_qtab.l\n')
+    else:                                     # GEMDOS runtime of DRI: a5 = the basepage
+        p.region('__start', lambda t: t.replace('        movea.l 4(a5),a5\n',
+                                                '        movea.l 4(a5),a5\n        move.l  $30(a5),_qtab.l\n', 1))
+        assert '$30(a5)' in p.t, name
+    # --- the traps: GEMDOS and VDI/AES through the table
+    p.t, n1 = re.subn(r'^        trap    #1.*\n', lambda m: GEMDOS, p.t, flags=re.M)
+    p.t, n2 = re.subn(r'^        trap    #2.*\n', lambda m: TRAP2, p.t, flags=re.M)
+    assert n1 and (n2 or name in ('date', 'time', 'size68')), (name, n1, n2)
+    assert not re.search(r'^\s+trap\s', p.t, flags=re.M), name
+    # --- where the table pointer lives: in the code, before the call routine
+    for lab in ('\n_gemdos:\n', '\nL_242E:\n', '\n_bdos:\n'):
+        if lab in p.t:
+            p.sub(lab, '\n' + QTAB1.rstrip('\n') + lab)
+            break
+    else:
+        raise SystemExit('patch: no place for _qtab in ' + name)
+    if name == 'rcs':       # the extension of a name is what follows the last "_" (GENonQDOS.md, phase 6)
+        p.region('_r_to_xf', lambda t: t.replace('#$2e', '#$5f'))
+        p.region('_rsc_tit', lambda t: t.replace('#$2e', '#$5f'))
+    return p.t
+
+
 def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
@@ -554,6 +594,10 @@ def main():
                     f = l.split('\t'); f[4] = str(int(f[4]) + BSS_EXTRA[name]); lines[k] = '\t'.join(f)
             sym = '\n'.join(lines)
         open(os.path.join(out, name + '_q.sym'), 'w').write(sym)
+    for name in EXAMPLES:
+        t = open(os.path.join(DRI, name + '.s'), encoding='latin1').read()
+        open(os.path.join(out, name + '_q.s'), 'w', encoding='latin1').write(example(name, t))
+        shutil.copy(os.path.join(DRI, name + '.sym'), os.path.join(out, name + '_q.sym'))
 
 
 if __name__ == '__main__':

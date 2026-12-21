@@ -15,7 +15,7 @@ qos_nm1         rs.b    64              ; QDOS name: word length + text
 qos_nm2         rs.b    64
 qos_tmp         rs.b    160
 qos_ebuf        rs.b    64              ; one directory entry
-qos_defdta      rs.b    44
+qos_defdta      rs.b    72              ; (a DTA: names of up to 37 characters)
 qos_cfg         rs.b    512
 qos_curtab      rs.l    1               ; (Fsfirst: entry of qos_dtab in use)
 qos_lerr        rs.l    1
@@ -23,3 +23,5 @@ qos_cur_pd      rs.l    1               ; basepage of the running program (0: no
 qos_pctx        rs.l    1               ; frame of the innermost Pexec(0)
 qos_systab      rs.l    1               ; the system table the basepages point to
 qos_noenv       rs.l    1
+qos_conch       rs.l    1               ; the console channel of the TOS programs (0: not open yet)
+qos_concol      rs.w    1               ; column of the console (for the TABs)

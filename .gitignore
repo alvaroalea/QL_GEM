@@ -13,4 +13,12 @@ __pycache__/
 *.pyc
 /apps/
 kit/
+# c68 leaves the preprocessed .i (and the .s next to a source compiled by hand with qcc -S)
+*.i
+test/prg/fptest.s
+# scratch of the host
+*.bak
+*.orig
+*.tmp
+core
 docs/correcciones/

@@ -1,0 +1,17 @@
+# notes on DATE.PRG, written reading the code (tools/prgdis.py --notes)
+@_main
+main(basepage): there is no C startup, the program is entered here with the basepage on the stack.
+Command line = basepage + $80 (length byte, text). If its length is greater than 6:
+  month = get_num, day = get_num, year = get_num (a year below 100 is a year of 19xx: +1900)
+  Tsetdate((year - 1980) << 9 | month << 5 | day); an error ends with "Invalid date" and Pterm(1)
+Then: Tgetdate, and print month "/" day "/" year with put_num and Cconout('/'). The year
+is printed in two digits from 1980 to 1999 (the year - 1980 is below 20: +80) and in four from 2000.
+@_get_num
+get_num(char **p): reads the decimal digits at *p, returns the number and leaves *p one
+character after the last digit (the separator is skipped, whatever it is).
+@_put_num
+put_num(n): prints n in decimal with Cconout, recursive (n / 10 first); no padding.
+@_bdos
+bdos(function, argument): the CP/M call of the DRI C library. The caller's return address is
+kept in B_0000 (the C convention would put it back): the arguments are left on the stack
+and the trap #1 is GEMDOS. On QDOS the trap is replaced by a jump through the system table.

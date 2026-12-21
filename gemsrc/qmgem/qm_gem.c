@@ -1,34 +1,38 @@
 /* qm_gem.c -- QMac's API (the part the games use, qm.h) on GEM's AES and VDI.
  * One application window with its controls, one menu bar (Desk with the
  * "About" items, and the application's menu), the QMac colours (0 black,
- * 1 red, 2 green, 3 white) and window coordinates. C68: int = 4 bytes,
- * short = 2: everything the AES and the VDI read is short. */
+ * 1 red, 2 green, 3 white) and window coordinates. Compiled with the 16 bit int
+ * of libgem (mkgem.py): the AES and the VDI are called through its bindings
+ * (gem_if, appl_init, vdi_op...) and its arrays. */
 #include "qm.h"
 
-extern long qg_aes(long pb);
-extern long qg_vdi(long pb);
-extern long qg_ticks(void);
+/* libgem: the arrays of the AES binding and of the VDI binding (the program owns the latter) */
+extern short control[], global[], int_in[], int_out[];
+extern long  addr_in[], addr_out[];
+extern short contrl[], intin[], ptsin[], intout[], ptsout[];
+extern short gem_if(), appl_init(), vdi(), vdi_op();
+extern long  gemdos();
 
-/* ---- AES / VDI parameter blocks */
-static short ctl[5], glb[15], ain[16], aout[16];
-static long  aadr[4], aaddro[4], apb[6];
-static short vctl[12], vin[128], vpts[32], vout[128], vptso[32];
-static long  vpb[5];
+#define ain   int_in
+#define aout  int_out
+#define aadr  addr_in
+#define vctl  contrl
+#define vin   intin
+#define vpts  ptsin
+#define vout  intout
+#define vptso ptsout
+
 static short vh, apid;
 
-static void aes(int op, int ni, int no, int na, int nao)
+static void aes(int op, int ni, int no, int na, int nao)       /* (the counts are in ctrl_cnts of libgem) */
 {
-    ctl[0] = (short)op; ctl[1] = (short)ni; ctl[2] = (short)no;
-    ctl[3] = (short)na; ctl[4] = (short)nao;
-    qg_aes((long)apb);
+    (void)ni; (void)no; (void)na; (void)nao;
+    gem_if(op);
 }
 
-static void vdi(int op, int np, int ni, int sub)
-{
-    vctl[0] = (short)op; vctl[1] = (short)np; vctl[2] = 0; vctl[3] = (short)ni;
-    vctl[4] = 0; vctl[5] = (short)sub; vctl[6] = vh;
-    qg_vdi((long)vpb);
-}
+static void vcall(int op, int np, int ni, int sub) { vdi_op(vh, op, np, ni, sub); }
+
+static long qg_ticks(void) { return gemdos(0xFF); }              /* QOS: the counter of 50 Hz */
 
 static int str_len(const char *s)
 {
@@ -76,7 +80,7 @@ typedef struct {
 
 #define MAXPEND 8
 struct QWin {
-    short handle, ox, oy, cw, ch;
+    short handle, ox, oy, cw, ch, bgc;       /* bgc: GEM colour of the background of an update */
     QRect pend[MAXPEND], upd;
     short npend;
     char title[48];
@@ -87,6 +91,7 @@ struct QWin {
 static struct QWin win0;
 static QWin *curwin;
 static short clx, cly, clw, clh;            /* clip, local to the window */
+static short bcx, bcy, bcw, bch;            /* the clip of the update (qm_clip narrows it) */
 static short fg = 1, bg = 0;               /* GEM colour indexes */
 static const short gemcol[4] = { 1, 2, 3, 0 };
 static short drawing, nwin;
@@ -99,18 +104,18 @@ static short drawing, nwin;
 static short c_wr = -1, c_int = -1, c_sty = -1, c_fcol = -1, c_lcol = -1, c_tcol = -1, c_ltype = -1;
 static const u8 *c_pat;
 
-static void v_wr(int m) { if (c_wr != m) { c_wr = (short)m; vin[0] = (short)m; vdi(32, 0, 1, 0); } }
-static void v_fint(int i) { if (c_int != i) { c_int = (short)i; vin[0] = (short)i; vdi(23, 0, 1, 0); } }
-static void v_fcol(int c) { if (c_fcol != c) { c_fcol = (short)c; vin[0] = (short)c; vdi(25, 0, 1, 0); } }
-static void v_lcol(int c) { if (c_lcol != c) { c_lcol = (short)c; vin[0] = (short)c; vdi(17, 0, 1, 0); } }
-static void v_tcol(int c) { if (c_tcol != c) { c_tcol = (short)c; vin[0] = (short)c; vdi(22, 0, 1, 0); } }
+static void v_wr(int m) { if (c_wr != m) { c_wr = (short)m; vin[0] = (short)m; vcall(32, 0, 1, 0); } }
+static void v_fint(int i) { if (c_int != i) { c_int = (short)i; vin[0] = (short)i; vcall(23, 0, 1, 0); } }
+static void v_fcol(int c) { if (c_fcol != c) { c_fcol = (short)c; vin[0] = (short)c; vcall(25, 0, 1, 0); } }
+static void v_lcol(int c) { if (c_lcol != c) { c_lcol = (short)c; vin[0] = (short)c; vcall(17, 0, 1, 0); } }
+static void v_tcol(int c) { if (c_tcol != c) { c_tcol = (short)c; vin[0] = (short)c; vcall(22, 0, 1, 0); } }
 
 static void set_fill(int color, int interior, int style)
 {
     v_wr(1);                                      /* replace */
     v_fint(interior);
     if (interior == 2 || interior == 3) {
-        if (c_sty != style) { c_sty = (short)style; vin[0] = (short)style; vdi(24, 0, 1, 0); }
+        if (c_sty != style) { c_sty = (short)style; vin[0] = (short)style; vcall(24, 0, 1, 0); }
     }
     v_fcol(color);
 }
@@ -126,7 +131,7 @@ static void bar(int x, int y, int w, int h)
     if (w <= 0 || h <= 0 || !vis(x, y, w, h)) return;
     vpts[0] = (short)(curwin->ox + x); vpts[1] = (short)(curwin->oy + y);
     vpts[2] = (short)(curwin->ox + x + w - 1); vpts[3] = (short)(curwin->oy + y + h - 1);
-    vdi(114, 2, 0, 0);                            /* vr_recfl */
+    vcall(114, 2, 0, 0);                            /* vr_recfl */
 }
 
 static void set_clip(int x, int y, int w, int h)
@@ -134,7 +139,7 @@ static void set_clip(int x, int y, int w, int h)
     vin[0] = 1;
     vpts[0] = (short)(curwin->ox + x); vpts[1] = (short)(curwin->oy + y);
     vpts[2] = (short)(curwin->ox + x + w - 1); vpts[3] = (short)(curwin->oy + y + h - 1);
-    vdi(129, 2, 1, 0);
+    vcall(129, 2, 1, 0);
 }
 
 void qm_color(int f, int b)
@@ -159,7 +164,7 @@ void qm_fill(int x, int y, int w, int h, const u8 *pat)
     } else {
         if (c_pat != pat) {
             for (i = 0; i < 16; i++) vin[i] = (short)((pat[i & 7] << 8) | pat[i & 7]);
-            vdi(112, 0, 16, 0);                   /* vsf_udpat: 16x16 pattern */
+            vcall(112, 0, 16, 0);                   /* vsf_udpat: 16x16 pattern */
             c_pat = pat;
         }
         set_fill(fg, 4, 1);
@@ -170,9 +175,9 @@ void qm_fill(int x, int y, int w, int h, const u8 *pat)
 static void pline(int n)
 {
     v_lcol(fg);
-    if (c_ltype != 1) { c_ltype = 1; vin[0] = 1; vdi(15, 0, 1, 0); }
+    if (c_ltype != 1) { c_ltype = 1; vin[0] = 1; vcall(15, 0, 1, 0); }
     v_wr(1);
-    vdi(6, n, 0, 0);
+    vcall(6, n, 0, 0);
 }
 
 void qm_frame(int x, int y, int w, int h)
@@ -207,7 +212,7 @@ void qm_text(int x, int y, const char *s)
     v_wr(2);                                      /* transparent */
     for (i = 0; i < n; i++) vin[i] = tmp[i];
     vpts[0] = (short)(curwin->ox + x); vpts[1] = (short)(curwin->oy + y);
-    vdi(8, 1, n, 0);                              /* v_gtext (top of the cell) */
+    vcall(8, 1, n, 0);                              /* v_gtext (top of the cell) */
 }
 
 void qm_invert(int x, int y, int w, int h)
@@ -249,7 +254,32 @@ void qm_bits(int x, int y, int w, int h, const u8 *rows, int stride, int off, in
     ((long *)&vctl[7])[0] = (long)src;
     ((long *)&vctl[9])[0] = (long)dst;
     vctl[0] = 121; vctl[1] = 4; vctl[2] = 0; vctl[3] = 3; vctl[4] = 0; vctl[5] = 0; vctl[6] = vh;
-    qg_vdi((long)vpb);
+    vdi();
+}
+
+/* monochrome bitmap that is already in memory in the format of the VDI (rows of stride bytes, stride even, the
+ * data at an even address): drawn without copying it. ink f over paper b (-1: transparent) */
+void qm_mono(int x, int y, int w, int h, const u8 *rows, int stride, int f, int b)
+{
+    short src[10], dst[10];
+
+    if (!vis(x, y, w, h)) return;
+    ((long *)src)[0] = (long)rows;               /* MFDB: address, w, h, words/row, standard, planes */
+    src[2] = (short)(stride * 8); src[3] = (short)h; src[4] = (short)(stride / 2); src[5] = 1; src[6] = 1;
+    src[7] = src[8] = src[9] = 0;
+    ((long *)dst)[0] = 0;                         /* the screen */
+    dst[2] = 512; dst[3] = 256; dst[4] = 32; dst[5] = 0; dst[6] = 2;
+    dst[7] = dst[8] = dst[9] = 0;
+    vin[0] = (short)(b < 0 ? 2 : 1);              /* transparent or replace */
+    vin[1] = gemcol[f & 3];
+    vin[2] = (short)(b < 0 ? 0 : gemcol[b & 3]);
+    vpts[0] = 0; vpts[1] = 0; vpts[2] = (short)(w - 1); vpts[3] = (short)(h - 1);
+    vpts[4] = (short)(curwin->ox + x); vpts[5] = (short)(curwin->oy + y);
+    vpts[6] = (short)(curwin->ox + x + w - 1); vpts[7] = (short)(curwin->oy + y + h - 1);
+    ((long *)&vctl[7])[0] = (long)src;
+    ((long *)&vctl[9])[0] = (long)dst;
+    vctl[0] = 121; vctl[1] = 4; vctl[2] = 0; vctl[3] = 3; vctl[4] = 0; vctl[5] = 0; vctl[6] = vh;
+    vdi();
 }
 
 /* ---- redraw requests */
@@ -271,7 +301,8 @@ static void rect_merge(QRect *a, int x, int y, int w, int h)
 
 static void add_pending(QWin *w, int x, int y, int cw, int ch)
 {
-    int i, j, best, grow, bg_;
+    int i, j, best;
+    long grow, bg_;
     QRect *a;
 
     for (;;) {                                    /* merge with the ones it touches */
@@ -286,10 +317,10 @@ static void add_pending(QWin *w, int x, int y, int cw, int ch)
         if (i >= w->npend) break;
     }
     if (w->npend >= MAXPEND) {                    /* full: into the one that grows least */
-        best = 0; bg_ = 0x7FFFFFF;
+        best = 0; bg_ = 0x7FFFFFFL;
         for (i = 0; i < w->npend; i++) {
             a = &w->pend[i];
-            grow = (imax(a->x + a->w, x + cw) - imin(a->x, x)) * (imax(a->y + a->h, y + ch) - imin(a->y, y)) - a->w * a->h;
+            grow = (long)(imax(a->x + a->w, x + cw) - imin(a->x, x)) * (imax(a->y + a->h, y + ch) - imin(a->y, y)) - (long)a->w * a->h;
             if (grow < bg_) { bg_ = grow; best = i; }
         }
         rect_merge(&w->pend[best], x, y, cw, ch);
@@ -312,6 +343,13 @@ void qm_win_invalidate(QWin *w, int x, int y, int cw, int ch)
 
 static void ctl_draw(Ctl *c);
 
+static void mouse_hide(int on)                  /* graf_mouse(M_OFF / M_ON): nothing is drawn under the pointer */
+{
+    ain[0] = (short)(on ? 257 : 256); ain[1] = ain[2] = 0;
+    addr_in[0] = 0;
+    aes(78, 1, 1, 1, 0);
+}
+
 void qm_draw_begin(QWin *w, int update)
 {
     curwin = w;
@@ -320,18 +358,43 @@ void qm_draw_begin(QWin *w, int update)
     } else {
         clx = 0; cly = 0; clw = w->cw; clh = w->ch;
     }
+    bcx = clx; bcy = cly; bcw = clw; bch = clh;
     drawing = (short)update;
+    mouse_hide(0);
     set_clip(clx, cly, clw, clh);
-    if (update == 1) {                            /* the background comes white */
-        set_fill(0, 1, 1);
+    if (update == 1) {                            /* the background of the window (white if the program did not say) */
+        set_fill(w->bgc, 1, 1);
         bar(clx, cly, clw, clh);
     }
+}
+
+void qm_win_background(QWin *w, int color) { w->bgc = gemcol[color & 3]; }
+
+/* does the rectangle touch what is being redrawn? (to skip drawing what is not seen) */
+int qm_visible(int x, int y, int w, int h) { return vis(x, y, w, h); }
+
+/* narrow the clip to a rectangle of the update (a card under another one: only the strip that is seen) */
+void qm_clip(int x, int y, int w, int h)
+{
+    int x2 = imin(bcx + bcw, x + w), y2 = imin(bcy + bch, y + h);
+
+    x = imax(bcx, x); y = imax(bcy, y);
+    if (x2 <= x || y2 <= y) { clx = -30000; cly = -30000; clw = clh = 0; return; }
+    clx = (short)x; cly = (short)y; clw = (short)(x2 - x); clh = (short)(y2 - y);
+    set_clip(clx, cly, clw, clh);
+}
+
+void qm_clip_reset(void)
+{
+    clx = bcx; cly = bcy; clw = bcw; clh = bch;
+    set_clip(clx, cly, clw, clh);
 }
 
 void qm_draw_end(void)
 {
     int i;
 
+    clx = bcx; cly = bcy; clw = bcw; clh = bch;
     if (drawing == 1)
         for (i = 0; i < curwin->nc; i++) {
             Ctl *c = &curwin->c[i];
@@ -339,8 +402,9 @@ void qm_draw_end(void)
         }
     vin[0] = 0;
     vpts[0] = 0; vpts[1] = 0; vpts[2] = 511; vpts[3] = 255;
-    vdi(129, 2, 1, 0);                            /* no clip */
+    vcall(129, 2, 1, 0);                          /* no clip */
     curwin->upd.w = 0; curwin->upd.h = 0;
+    mouse_hide(1);
 }
 
 /* ---- controls */
@@ -511,7 +575,7 @@ QWin *qm_win_new(const char *title, int x, int y, int w, int h, int flags)
     aes(101, 5, 1, 0, 0);                         /* wind_open */
     wind_get4(win->handle, 4, work);
     win->ox = work[0]; win->oy = work[1]; win->cw = work[2]; win->ch = work[3];
-    win->nc = 0; win->npend = 0; win->upd.w = 0;
+    win->nc = 0; win->npend = 0; win->upd.w = 0; win->bgc = 0;
     nwin = 1;
     menu_setup();
     qm_win_invalidate(win, 0, 0, 0, 0);
@@ -699,21 +763,17 @@ int qm_init(const char *name)
     int i;
 
     (void)name;
-    apb[0] = (long)ctl; apb[1] = (long)glb; apb[2] = (long)ain; apb[3] = (long)aout;
-    apb[4] = (long)aadr; apb[5] = (long)aaddro;
-    vpb[0] = (long)vctl; vpb[1] = (long)vin; vpb[2] = (long)vpts; vpb[3] = (long)vout; vpb[4] = (long)vptso;
-    aes(10, 0, 1, 0, 0);                          /* appl_init */
-    apid = aout[0];
+    apid = appl_init();
     if (apid < 0) return -1;
     aes(77, 0, 5, 0, 0);                          /* graf_handle */
     vh = aout[0];
     for (i = 0; i < 10; i++) vin[i] = 1;
     vin[10] = 2;
-    vdi(100, 0, 11, 0);                           /* v_opnvwk */
+    vcall(100, 0, 11, 0);                           /* v_opnvwk */
     vh = vctl[6];
-    vin[0] = 0; vin[1] = 5; vdi(39, 0, 2, 0);     /* vst_alignment: left, top */
-    vin[0] = 0; vdi(104, 0, 1, 0);                /* vsf_perimeter off */
-    vin[0] = 9; vdi(107, 0, 1, 0);                /* vst_point 9: the 6x10 font */
+    vin[0] = 0; vin[1] = 5; vcall(39, 0, 2, 0);     /* vst_alignment: left, top */
+    vin[0] = 0; vcall(104, 0, 1, 0);                /* vsf_perimeter off */
+    vin[0] = 9; vcall(107, 0, 1, 0);                /* vst_point 9: the 6x10 font */
     vin[0] = 0; aes(78, 1, 1, 0, 0);              /* graf_mouse: arrow */
     ain[0] = 0;
     return 0;
@@ -726,7 +786,7 @@ void qm_quit(void)
         ain[0] = win0.handle; aes(103, 1, 1, 0, 0);   /* wind_delete */
     }
     if (mbuilt) { ain[0] = 0; aadr[0] = (long)mtree; aes(30, 1, 1, 1, 0); }
-    vdi(101, 0, 0, 0);                            /* v_clsvwk */
+    vcall(101, 0, 0, 0);                            /* v_clsvwk */
     aes(19, 0, 1, 0, 0);                          /* appl_exit */
 }
 
@@ -1010,84 +1070,9 @@ int qm_prompt(const char *msg, char *buf, int max)
 /* ---- GEM additions */
 int qm_alert(const char *msg, const char *buttons) { return alert(2, msg, buttons); }
 
-/* The file selector: this AES has fsel_input but its dialog is not there (it
- * returns at once), so this one is made of objects (and GEMDOS Fsfirst/Fsnext):
- * the folder, a list of folders and files that match the mask with its arrows,
- * the drives, OK, Cancel and (to save) New... asking the name. path = folder +
- * mask (kept for the next time), name = the chosen file. */
-#define FS_ROWS 9
-#define FS_MAX 120
-static char fs_names[FS_MAX][14];
-static char fs_dir[FS_MAX];
-static short fs_nfs;
-static char fs_dta[44];
-static char fs_row[FS_ROWS][24], fs_title[48];
-static OBJ fs_t[24];
-
-static int ext_match(const char *name, const char *mask)      /* *.EXT or *.* or name */
-{
-    int i, j;
-
-    if (mask[0] == '*' && mask[1] == '.' && mask[2] == '*') return 1;
-    if (mask[0] == '*' && mask[1] == '.') {
-        for (i = 0; name[i] && name[i] != '.'; i++) ;
-        if (!name[i]) return 0;
-        for (j = 2, i++; mask[j] && name[i]; j++, i++) if (mask[j] != name[i]) return 0;
-        return !mask[j] && !name[i];
-    }
-    for (i = 0; name[i] && mask[i] && name[i] == mask[i]; i++) ;
-    return !name[i] && !mask[i];
-}
-
-static void fs_load(const char *dir, const char *mask)
-{
-    char pat[140];
-    int i, n = 0;
-
-    fs_nfs = 0;
-    str_copy(pat, dir, 130);
-    i = str_len(pat);
-    pat[i++] = '*'; pat[i++] = '.'; pat[i++] = '*'; pat[i] = 0;
-    qg_fsetdta(fs_dta);
-    if (dir[3]) { str_copy(fs_names[0], "..", 14); fs_names[0][13] = 1; fs_nfs = 1; }     /* [13]: folder */
-    for (n = qg_fsfirst(pat, 0x10); n == 0 && fs_nfs < FS_MAX; n = qg_fsnext()) {
-        if ((fs_dta[21] & 0x10) && fs_dta[30] != '.') {
-            str_copy(fs_names[fs_nfs], fs_dta + 30, 13);
-            fs_names[fs_nfs][13] = 1; fs_nfs++;
-        }
-    }
-    str_copy(pat, dir, 130);
-    i = str_len(pat);
-    str_copy(pat + i, mask, 12);
-    for (n = qg_fsfirst(pat, 0); n == 0 && fs_nfs < FS_MAX; n = qg_fsnext()) {
-        if (!(fs_dta[21] & 0x10) && ext_match(fs_dta + 30, mask)) {
-            str_copy(fs_names[fs_nfs], fs_dta + 30, 13);
-            fs_names[fs_nfs][13] = 0; fs_nfs++;
-        }
-    }
-}
-
-static void fs_rows(int top, int sel)
-{
-    int i, k;
-    OBJ *o;
-
-    for (i = 0; i < FS_ROWS; i++) {
-        k = top + i;
-        o = &fs_t[3 + i];
-        o->state = 0;
-        if (k < fs_nfs) {
-            fs_row[i][0] = ' ';
-            if (fs_names[k][13]) { fs_row[i][1] = '\\'; str_copy(fs_row[i] + 2, fs_names[k], 14); }
-            else str_copy(fs_row[i] + 1, fs_names[k], 14);
-            if (k == sel) o->state = 1;
-        } else fs_row[i][0] = 0;
-    }
-}
-
 /* The AES file selector (fsel_input): path = folder + mask (updated), name = the
  * chosen file. It needs the AES to be able to Malloc for the program (see start in
- * qm_rt.s: the program gives back the memory it does not use). */
+ * rtl.s of libgem: the program gives back the memory it does not use). */
 int qm_fsel(char *path, char *name, const char *title, int save)
 {
     (void)title; (void)save;

@@ -91,10 +91,14 @@ def build(src, tmp):
     symfile = os.path.splitext(src)[0] + '.sym'
     syms = bytearray()
     hdr = (0, 0, 0, 0)
+    pad = 0
     for l in open(symfile):
         if l.startswith('#') or not l.strip():
             continue
         f = l.rstrip('\n').split('\t')
+        if f[0] == 'pad':
+            pad = int(f[1])          # zero bytes after the relocation table (the file is a whole number of records)
+            continue
         if f[0] == 'hdr':
             hdr = tuple(int(x) for x in f[1:5])
             continue
@@ -103,7 +107,7 @@ def build(src, tmp):
         syms += name.encode('latin1').ljust(8, b'\0') + struct.pack('>HL', int(ty, 16), v)
     head = struct.pack('>HLLLLLLH', 0x601A, tsize, dsize, hdr[3], len(syms),
                        hdr[0], hdr[1], hdr[2])
-    return head + i0 + bytes(syms) + encode_relocs(offs)
+    return head + i0 + bytes(syms) + encode_relocs(offs) + bytes(pad)
 
 
 def main():

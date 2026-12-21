@@ -64,3 +64,21 @@ def table(offs):
         prev = o
     return struct.pack('>L', len(words)) + b''.join(
         struct.pack('>H', w) for w in words)
+
+
+def gemdos_table(offs):
+    """GEMDOS relocation: first long = offset of the first one, then bytes
+    (1 = add 254, 2..254 = distance to the next), 0 = end"""
+    if not offs:
+        return (0).to_bytes(4, 'big')
+    t = bytearray(offs[0].to_bytes(4, 'big'))
+    prev = offs[0]
+    for o in offs[1:]:
+        d = o - prev
+        while d > 254:
+            t.append(1)
+            d -= 254
+        t.append(d)
+        prev = o
+    t.append(0)
+    return bytes(t)

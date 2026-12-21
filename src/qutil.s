@@ -64,6 +64,72 @@ secs2dos:
         move.l  d4,d0
         movem.l (sp)+,d1-d7/a0-a1
         rts
+; dos2secs: d0 = DOS date << 16 | time -> d0 = seconds since 1961-01-01 (the inverse of
+; secs2dos; the date has to be valid: see qos_chkdt)
+dos2secs:
+        movem.l d1-d7/a0,-(sp)
+        move.l  d0,d7                   ; d7 = date << 16 | time
+        swap    d0                      ; the date word
+        move.w  d0,d1
+        and.w   #$1F,d1
+        subq.w  #1,d1                   ; day - 1
+        move.w  d0,d2
+        lsr.w   #5,d2
+        and.w   #$F,d2                  ; month
+        lsr.w   #8,d0
+        lsr.w   #1,d0                   ; year - 1980
+        add.w   #1980,d0
+        move.w  d0,d4                   ; d4 = year
+        moveq   #0,d5                   ; days since 1961-01-01
+        move.w  #1961,d3
+.y      cmp.w   d4,d3
+        bhs.s   .m
+        add.l   #365,d5
+        move.w  d3,d0
+        and.w   #3,d0
+        bne.s   .ny
+        addq.l  #1,d5
+.ny     addq.w  #1,d3
+        bra.s   .y
+.m      lea     q_mdays(pc),a0
+        moveq   #1,d6
+.ml     cmp.w   d2,d6
+        bhs.s   .d
+        moveq   #0,d0
+        move.b  (a0)+,d0
+        cmp.w   #2,d6
+        bne.s   .nf
+        move.w  d4,d3
+        and.w   #3,d3
+        bne.s   .nf
+        addq.w  #1,d0
+.nf     add.l   d0,d5
+        addq.w  #1,d6
+        bra.s   .ml
+.d      and.l   #$FFFF,d1
+        add.l   d1,d5                   ; d5 = days
+        move.l  d5,d0
+        swap    d0                      ; (days < 65536: days * 86400 = days * $15180)
+        clr.w   d0                      ; days << 16
+        mulu.w  #$5180,d5
+        add.l   d5,d0                   ; d0 = days * 86400
+        move.w  d7,d1                   ; the time word
+        move.w  d1,d2
+        lsr.w   #8,d2
+        lsr.w   #3,d2                   ; hours
+        mulu.w  #3600,d2
+        add.l   d2,d0
+        move.w  d1,d2
+        lsr.w   #5,d2
+        and.w   #$3F,d2                 ; minutes
+        mulu.w  #60,d2
+        add.l   d2,d0
+        and.w   #$1F,d1                 ; seconds / 2
+        add.w   d1,d1
+        and.l   #$FFFF,d1
+        add.l   d1,d0
+        movem.l (sp)+,d1-d7/a0
+        rts
 q_mdays:
         dc.b    31,28,31,30,31,30,31,31,30,31,30,31
         even

@@ -1,0 +1,7 @@
+# symbol table of the program: name, type, value (label or #number)
+hdr	0	0	0	4
+pad	67
+_main	a200	_main
+_get_num	a200	_get_num
+_put_num	a200	_put_num
+_bdos	a200	_bdos

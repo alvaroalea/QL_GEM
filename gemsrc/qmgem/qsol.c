@@ -103,7 +103,15 @@ static int legal(int from, int to, int n)
     return CARD_SUIT(c) == to - L_FND && CARD_RANK(c) == fnd[to - L_FND];
 }
 
-static void inv_loc(int loc)
+static void layout(int c, CardCol *l)                       /* where the cards of a column are */
+{
+    int k;
+
+    l->n = ntab[c]; l->up = up[c];
+    for (k = 0; k < ntab[c]; k++) l->y[k] = card_y(c, k);
+}
+
+static void inv_loc(int loc)                                 /* a place of the top row, or all of a column */
 {
     if (loc < L_WASTE) qm_win_invalidate(win, colx(loc), TABY, CARD_W, CH_ - TABY);
     else if (loc == L_WASTE) qm_win_invalidate(win, colx(1), TOPY, CARD_W + 24, CARD_H);
@@ -130,40 +138,45 @@ static void select_cards(int loc, int n) { sel_loc = loc; sel_n = n; inv_sel(); 
 static void do_move(int from, int to, int n)
 {
     int cards[MAXC], i;
+    CardCol of, ot, nc;
 
     desel();
+    if (from < L_WASTE) layout(from, &of);
+    if (to < L_WASTE) layout(to, &ot);
     if (from < L_WASTE) { for (i = 0; i < n; i++) cards[i] = tab[from][ntab[from] - n + i]; ntab[from] -= n; if (ntab[from] < up[from]) up[from] = ntab[from]; }
     else if (from == L_WASTE) cards[0] = waste[--nwaste];
     else { fnd[from - L_FND]--; cards[0] = (from - L_FND) * 13 + fnd[from - L_FND]; }
     if (to < L_WASTE) { for (i = 0; i < n; i++) tab[to][ntab[to]++] = cards[i]; }
     else fnd[to - L_FND]++;
     if (from < L_WASTE && ntab[from] > 0 && up[from] == ntab[from]) up[from] = ntab[from] - 1;   /* se da la vuelta a la nueva ultima carta */
-    inv_loc(from); inv_loc(to);
+    if (from < L_WASTE) { layout(from, &nc); card_col_inv(win, colx(from), &of, &nc, TABY); } else inv_loc(from);
+    if (to < L_WASTE) { layout(to, &nc); card_col_inv(win, colx(to), &ot, &nc, TABY); } else inv_loc(to);
 }
 
 static void draw(void)
 {
-    int i, k, n, y, c;
+    int i, k, n;
+    CardCol l;
 
-    qm_draw_begin(win, 1);
-    qm_color(QM_BLACK, QM_GREEN);
-    qm_erase(0, 0, CW_, CH_);
+    qm_draw_begin(win, 1);                                       /* (the background is already the green felt) */
     if (casc) { qm_draw_end(); return; }
-    if (nstock) card_back(colx(0), TOPY); else card_slot(colx(0), TOPY, -1);
-    if (!nwaste) card_slot(colx(1), TOPY, -1);
-    else {
-        n = draw3 ? (nwaste < 3 ? nwaste : 3) : 1;
-        for (k = 0; k < n; k++) card_draw(colx(1) + k * 12, TOPY, waste[nwaste - n + k]);
+    if (qm_visible(colx(0), TOPY, CARD_W, CARD_H)) {
+        if (nstock) card_back(colx(0), TOPY); else card_slot(colx(0), TOPY, -1);
+    }
+    if (qm_visible(colx(1), TOPY, CARD_W + 24, CARD_H)) {
+        if (!nwaste) card_slot(colx(1), TOPY, -1);
+        else {
+            n = draw3 ? (nwaste < 3 ? nwaste : 3) : 1;
+            for (k = 0; k < n; k++) card_draw_part(colx(1) + k * 12, TOPY, waste[nwaste - n + k], CARD_H);
+        }
     }
     for (i = 0; i < 4; i++) {
+        if (!qm_visible(colx(3 + i), TOPY, CARD_W, CARD_H)) continue;
         if (fnd[i]) card_draw(colx(3 + i), TOPY, i * 13 + fnd[i] - 1); else card_slot(colx(3 + i), TOPY, i);
     }
     for (i = 0; i < 7; i++) {
-        if (!ntab[i]) { card_slot(colx(i), TABY, -1); continue; }
-        for (k = 0; k < ntab[i]; k++) {
-            y = card_y(i, k); c = tab[i][k];
-            if (k < up[i]) card_back(colx(i), y); else card_draw(colx(i), y, c);
-        }
+        layout(i, &l);
+        card_col_draw(colx(i), &l, tab[i], TABY);
     }
     if (sel_loc >= 0) {
         if (sel_loc < L_WASTE) {
@@ -290,6 +303,7 @@ int qsol_run(void)
     card_init();
     win = qm_win_new(S_KLONDIKE, 70, 16, CW_ + 3, CH_ + 17, QW_CLOSE);
     if (!win) return 2;
+    qm_win_background(win, QM_GREEN);
     seed = 4321L;
     draw3 = 0;
     menu_state();
@@ -309,6 +323,7 @@ int qsol_run(void)
             if (casc) { casc = 0; new_game(); break; }
             click(e.x, e.y);
             break;
+        case QE_KEY:       if (e.key == 'r' || e.key == 'R') qm_win_invalidate(win, 0, 0, 0, 0); break;   /* redibujar todo */
         case QE_CLOSE:
         case QE_QUIT:      done = 1; break;
         case QE_MENU:

@@ -200,6 +200,10 @@ vrt_cpyfm:
 .x      rts
 
 ; ---- the copy: bsx bsy bw bh bdx bdy, fsrc fdst, bmono (vrt) / bopr (vro)
+; Line by line: the source line (a2) is gathered into rowbuf aligned to the destination
+; (once for a 1 plane source), and put on each plane of the destination line (a3).
+; The groups in the middle of a line (all 8 bits are changed) go through short loops chosen
+; once per line and plane; only the two edge groups use the masks.
 blit:   movem.l d0-d7/a0-a6,-(sp)
         ; line order: bottom up when the destination is lower in the same form
         moveq   #1,d7                   ; line step
@@ -242,149 +246,204 @@ blit:   movem.l d0-d7/a0-a6,-(sp)
         neg.w   d0
         add.w   bsx,d0
         move.w  d0,bsb
-        move.w  bh,d6
-        subq.w  #1,d6
-.line   moveq   #0,d5                   ; plane
-.plane  bsr     blt_gather
-        tst.b   bmono
-        bne     .m
-        bsr     blt_put
-        bra     .pn
-.m      bsr     blt_put_mono
-.pn     addq.w  #1,d5
-        cmp.w   fdst+F_PL,d5
+        ; line addresses, steps between lines, offset of the first group
+        lea     fsrc,a0
+        lea     fdst,a1
+        move.w  F_STRIDE(a0),d0
+        ext.l   d0
+        move.w  F_STRIDE(a1),d1
+        ext.l   d1
+        tst.w   d7
+        bpl     .pos
+        neg.l   d0
+        neg.l   d1
+.pos    move.l  d0,bssz
+        move.l  d1,bdsz
+        move.w  bcsy,d0
+        mulu    F_STRIDE(a0),d0
+        add.l   F_ADDR(a0),d0
+        move.l  d0,a2                   ; source line
+        move.w  bcdy,d0
+        mulu    F_STRIDE(a1),d0
+        add.l   F_ADDR(a1),d0
+        move.l  d0,a3                   ; destination line
+        move.w  bsb,d0
+        asr.w   #3,d0
+        muls    F_STEP(a0),d0
+        move.l  d0,bsoff
+        move.w  bdx,d0
+        lsr.w   #3,d0
+        mulu    F_STEP(a1),d0
+        move.l  d0,bdoff
+        move.w  bh,bcnt
+.line   clr.w   bpl                     ; plane
+.plane  tst.w   bpl
+        beq     .g
+        cmp.w   #1,fsrc+F_PL            ; a 1 plane source is the same for every plane
+        bls     .ng
+.g      bsr     gath
+.ng     bsr     put
+        addq.w  #1,bpl
+        move.w  bpl,d0
+        cmp.w   fdst+F_PL,d0
         blo     .plane
-        add.w   d7,bcsy
-        add.w   d7,bcdy
-        dbra    d6,.line
+        add.l   bssz,a2
+        add.l   bdsz,a3
+        subq.w  #1,bcnt
+        bne     .line
         movem.l (sp)+,d0-d7/a0-a6
         rts
 
-; source line bcsy, plane d5 (or the last plane of the source) -> rowbuf
-blt_gather:
-        movem.l d0-d7/a0-a1,-(sp)
-        lea     fsrc,a1
-        move.l  F_ADDR(a1),a0
-        move.w  bcsy,d0
-        mulu    F_STRIDE(a1),d0
-        add.l   d0,a0
+; source line a2, plane bpl (or the last plane of the source) -> rowbuf
+gath:   lea     fsrc,a1
         move.w  F_PL(a1),d0
         subq.w  #1,d0
-        cmp.w   d0,d5
+        move.w  bpl,d4
+        cmp.w   d0,d4
         bls     .p
-        move.w  d0,d5
-.p      add.w   d5,a0
+        move.w  d0,d4
+.p      move.l  a2,a0
+        add.w   d4,a0
+        add.l   bsoff,a0
         move.w  F_STEP(a1),d4
         move.b  F_INV+1(a1),d3
-        move.w  bsb,d0
-        move.w  d0,d1
-        asr.w   #3,d0
-        muls    d4,d0
-        add.l   d0,a0
+        move.w  bsb,d1
         and.w   #7,d1                   ; shift
         lea     rowbuf,a1
         move.w  bng,d2
-        move.b  (a0),d6
+        tst.w   d1
+        bne     .sh
+.c      move.b  (a0),d0                 ; aligned: a plain copy
+        eor.b   d3,d0
+        move.b  d0,(a1)+
         add.w   d4,a0
-.l      move.b  d6,d0
+        dbra    d2,.c
+        rts
+.sh     move.b  (a0),d5
+        add.w   d4,a0
+.l      move.b  d5,d0
         lsl.w   #8,d0
         move.b  (a0),d0
-        move.b  d0,d6
+        move.b  d0,d5
         add.w   d4,a0
         lsl.w   d1,d0
         lsr.w   #8,d0
         eor.b   d3,d0
         move.b  d0,(a1)+
         dbra    d2,.l
-        movem.l (sp)+,d0-d7/a0-a1
         rts
 
-; address of destination line bcdy, plane d5, first group -> a0; d4 = step,
-; d3 = invert
-blt_dst:
-        lea     fdst,a1
-        move.l  F_ADDR(a1),a0
-        move.w  bcdy,d0
-        mulu    F_STRIDE(a1),d0
-        add.l   d0,a0
-        add.w   d5,a0
-        move.w  F_STEP(a1),d4
-        move.w  bdx,d0
-        lsr.w   #3,d0
-        mulu    d4,d0
-        add.l   d0,a0
-        move.b  F_INV+1(a1),d3
-        rts
-
-; rowbuf op destination (vro_cpyfm)
-blt_put:
-        movem.l d0-d7/a0-a2,-(sp)
-        bsr     blt_dst
+; rowbuf -> destination line a3, plane bpl (the first group in a0, d4 = step, d3 = invert)
+put:    lea     fdst,a4
+        move.l  a3,a0
+        add.w   bpl,a0
+        add.l   bdoff,a0
+        move.w  F_STEP(a4),d4
+        move.b  F_INV+1(a4),d3
         lea     rowbuf,a1
-        move.l  bopr,a2
         move.w  bng,d7
-        move.b  blm,d6                  ; mask
+        tst.b   bmono
+        bne     .mono
+        ; ---- vro_cpyfm: S op D
+        move.l  bopr,a5
+        move.b  blm,d6
         tst.w   d7
-        bne     .l
+        bne     .v1
         and.b   brm,d6
-.l      move.b  (a1)+,d0                ; S
-        move.b  (a0),d1
-        eor.b   d3,d1                   ; D
-        cmp.b   #$FF,d6
-        bne     .gen
+        bra     vone
+.v1     bsr     vone                    ; the first group
+        subq.w  #2,d7
+        bmi     .vl
         cmp.w   #3,bop
-        bne     .gen
-        eor.b   d3,d0                   ; plain copy
-        move.b  d0,(a0)
-        bra     .n
-.gen    move.b  d1,d2
-        jsr     (a2)                    ; d0 = op(S, D)
-        and.b   d6,d0
-        not.b   d6
-        and.b   d6,d2
-        not.b   d6
-        or.b    d2,d0
+        bne     .vg
+.vc     move.b  (a1)+,d0                ; S only: a copy
         eor.b   d3,d0
         move.b  d0,(a0)
-.n      add.w   d4,a0
-        moveq   #-1,d6
-        subq.w  #1,d7
-        bmi     .x
-        bne     .l
-        move.b  brm,d6
-        bra     .l
-.x      movem.l (sp)+,d0-d7/a0-a2
-        rts
+        add.w   d4,a0
+        dbra    d7,.vc
+        bra     .vl
+.vg     moveq   #-1,d6
+.vg1    bsr     vone
+        dbra    d7,.vg1
+.vl     move.b  brm,d6
+        bra     vone
 
-; rowbuf (monochrome) drawn on the destination plane d5 (vrt_cpyfm)
-blt_put_mono:
-        movem.l d0-d7/a0-a2,-(sp)
-        bsr     blt_dst
-        lea     rowbuf,a1
-        moveq   #0,d1                   ; fg/bg plane bits
-        btst    d5,bfg
+        ; ---- vrt_cpyfm: the 1 bits of the source in the colour F, the 0 bits in B (this plane: d1, d2)
+.mono   moveq   #0,d1
+        move.w  bpl,d0
+        btst    d0,bfg
         beq     .f0
         moveq   #-1,d1
 .f0     moveq   #0,d2
-        btst    d5,bbg
+        btst    d0,bbg
         beq     .b0
         moveq   #-1,d2
-.b0     move.w  d1,a2                   ; a2 = F
-        move.w  bng,d7
+.b0     move.w  d1,a4                   ; a4 = F (a word), d2 = B
         move.b  blm,d6
         tst.w   d7
-        bne     .l
+        bne     .m1
         and.b   brm,d6
-.l      move.b  (a1)+,d0                ; S
+        bra     mone
+.m1     bsr     mone                    ; the first group
+        subq.w  #2,d7                   ; the groups in the middle - 1
+        bmi     .ml
+        move.w  a4,d1
+        move.w  bop,d0
+        beq     .krep
+        cmp.w   #1,d0
+        beq     .ktr
+        moveq   #-1,d6                  ; xor, reverse transparent: the general one
+.mg     bsr     mone
+        dbra    d7,.mg
+        bra     .ml
+.krep   cmp.b   d1,d2                   ; replace: F = B is a constant, else S or ~S
+        bne     .rcopy
+        move.b  d3,d0                   ; (the stored bits are the complement on the screen)
+        tst.b   d1
+        beq     .fill0
+        not.b   d0
+.fill0  lea     1(a1,d7.w),a1
+.fill   move.b  d0,(a0)
+        add.w   d4,a0
+        dbra    d7,.fill
+        bra     .ml
+.rcopy  move.b  d3,d5
+        tst.b   d1
+        bne     .rc
+        not.b   d5
+.rc     move.b  (a1)+,d0
+        eor.b   d5,d0
+        move.b  d0,(a0)
+        add.w   d4,a0
+        dbra    d7,.rc
+        bra     .ml
+.ktr    move.b  d1,d0                   ; transparent: F set -> D | S, else D & ~S (the other way round on the screen)
+        eor.b   d3,d0
+        beq     .tand
+.tor    move.b  (a1)+,d0
+        or.b    d0,(a0)
+        add.w   d4,a0
+        dbra    d7,.tor
+        bra     .ml
+.tand   move.b  (a1)+,d0
+        not.b   d0
+        and.b   d0,(a0)
+        add.w   d4,a0
+        dbra    d7,.tand
+.ml     move.b  brm,d6
+        bra     mone
+
+; one group of the monochrome copy: d6 = mask, a4 = F, d2 = B
+mone:   move.b  (a1)+,d0                ; S
         move.b  (a0),d1
         eor.b   d3,d1                   ; D
-        move.w  bop,d5                  ; (plane no longer needed)
+        move.w  bop,d5
         beq     .rep
         subq.w  #2,d5
         bmi     .tr
         beq     .xor
         not.b   d0                      ; reverse transparent
-.tr     move.w  a2,d5                   ; R = D & ~S | S & F
+.tr     move.w  a4,d5                   ; R = D & ~S | S & F
         and.b   d0,d5
         not.b   d0
         and.b   d1,d0
@@ -392,7 +451,7 @@ blt_put_mono:
         bra     .m
 .xor    eor.b   d1,d0
         bra     .m
-.rep    move.w  a2,d5                   ; R = S & F | ~S & B
+.rep    move.w  a4,d5                   ; R = S & F | ~S & B
         and.b   d0,d5
         not.b   d0
         and.b   d2,d0
@@ -405,13 +464,21 @@ blt_put_mono:
         eor.b   d3,d0
         move.b  d0,(a0)
         add.w   d4,a0
-        moveq   #-1,d6
-        subq.w  #1,d7
-        bmi     .x
-        bne     .l
-        move.b  brm,d6
-        bra     .l
-.x      movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+vone:   move.b  (a1)+,d0                ; S
+        move.b  (a0),d1
+        eor.b   d3,d1                   ; D
+        move.b  d1,d2
+        jsr     (a5)                    ; d0 = op(S, D)
+        and.b   d6,d0
+        not.b   d6
+        and.b   d6,d2
+        not.b   d6
+        or.b    d2,d0
+        eor.b   d3,d0
+        move.b  d0,(a0)
+        add.w   d4,a0
         rts
 
 ; logic operations: d0 = S, d1 = D -> d0

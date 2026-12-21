@@ -26,10 +26,16 @@ DRI = os.path.join(ROOT, 'gemsrc', 'dri')
 BIN = os.path.join(ROOT, 'gemport', 'gem')
 CSRC = os.path.join(ROOT, 'kit', 'gem3src')
 
-PROGRAMS = [          # name, file, C sources (tools/gemcsrc.py)
-    ('desktop', 'DESKTOP.APP', 'desktop'),
-    ('command', 'COMMAND.PRG', ''),
-    ('gem', 'GEM.PRG', 'aes'),
+APPS = os.path.join(ROOT, 'gemport', 'apps')
+PROGRAMS = [          # name, file, C sources (tools/gemcsrc.py), directory of the file
+    ('desktop', 'DESKTOP.APP', 'desktop', BIN),
+    ('command', 'COMMAND.PRG', '', BIN),
+    ('gem', 'GEM.PRG', 'aes', BIN),
+    # the example programs of the kit: sources for GEM on QDOS (tools/qpatch.py)
+    ('date', 'DATE.PRG', '', APPS),
+    ('time', 'TIME.PRG', '', APPS),
+    ('size68', 'SIZE68.PRG', '', APPS),
+    ('rcs', 'RCS.PRG', '', APPS),
 ]
 
 DESCR = {
@@ -105,6 +111,63 @@ gemfull.zip). The 68000 version of GEMPORT is older than those sources
 (v3.13, 8086): what could not be checked against the code is not written.''',
 }
 
+DESCR.update({
+    'date': '''\
+DATE.PRG - sets and prints the date (an example program of the GEMPORT kit).
+
+A tiny console program of Digital Research (640 bytes: the file is padded to
+the 128 byte records of CP/M). It has no C startup: the entry is main(), which
+gets the basepage. If the command line has more than 6 characters it reads
+"mm-dd-yy" (three numbers; the character after each number is skipped) and sets the date with
+GEMDOS Tsetdate ($2B), then prints the date with Tgetdate ($2A) as "m/d/yy" with
+the digits written one by one with Cconout ($02). A wrong date ("Invalid date") ends
+with Pterm(1). The system calls are made with bdos(function, argument), the CP/M
+way, which is a trap #1.
+
+GEM on QDOS: the trap becomes a call through the system table; QOS implements
+Tgetdate/Tsetdate with the QDOS clock and Cconout with a QDOS console window
+(tools/qpatch.py, src/qos.s).''',
+    'time': '''\
+TIME.PRG - sets and prints the time (an example program of the GEMPORT kit).
+
+The same program as DATE.PRG for the time of day: "hh mm ss" sets it with Tsettime
+($2D) (the time word is hours << 11 | minutes << 5 | (seconds + 1) / 2) and the
+program prints "h:m:s" with Tgettime ($2C). A wrong time ends with "Invalid
+time" and Pterm(1). Same startup and same bdos() as DATE.PRG.''',
+    'size68': '''\
+SIZE68.PRG - prints the sizes of the segments of 68000 programs (CP/M-68K
+utility: "size68 file_name_list").
+
+For every file of the list it opens it, reads the header (magic $601A: "Contiguous", $601B: "Non-contiguous", another one:
+"Not a program file.") and prints the length of the text, data, bss and symbol table
+(decimal and hexadecimal), the start of the segments, and whether the file has
+relocation information. The text of the messages is among the strings of the data segment.
+
+It is linked with the C runtime of CP/M-68K and GEMDOS of DRI ("GEMDOS C-RTL Ver. 1.00, (c) 1985"),
+with stdio (a table of 16 FILEs of 14 bytes; "CON:" and "LST:" are the console and the
+printer), so the symbol table has almost no names: the routines are named by address
+(L_xxxx) and only those read for the port are commented. Output and input go through GEMDOS
+Fwrite/Fread to the handle of each FILE (1 for the console).
+
+GEM on QDOS: the traps become calls through the system table, and QOS gives the
+console handles (0, 1, 2, -1) a QDOS window (src/qos.s).''',
+    'rcs': '''\
+RCS.PRG - the Resource Construction Set of GEM (resource: RCS.RSC).
+
+The editor of resource files (.RSC): shows the trees, objects, free strings and
+free images of a resource in windows, builds them with a box of parts (menu, dialog, alert...),
+edits strings, icons, bit images, colours and flags of the objects, and
+reads / writes the .RSC and also the .DEF (names) and .H (C definitions) files (the c_*,
+wr_*, write_h functions).
+
+The program is the biggest of the kit: the editing of the trees (add, cut, paste, sort,
+snap...), the object library (obj_*, rc_*, gsx_*), the bindings of the AES and the VDI, the
+library and the DOS library. The names of the functions come from the symbol table.
+
+GEM on QDOS: the traps become calls through the system table; the extension of the
+files (.RSC, .DEF, .H) is what follows the last "_" (tools/qpatch.py: r_to_xf, rsc_tit).''',
+})
+
 
 def run(cmd):
     r = subprocess.run(cmd, capture_output=True, text=True)
@@ -117,11 +180,11 @@ def run(cmd):
 def check():
     bad = 0
     with tempfile.TemporaryDirectory() as tmp:
-        for name, fname, _ in PROGRAMS:
+        for name, fname, _, bdir in PROGRAMS:
             r = subprocess.run([sys.executable, os.path.join(HERE, 'prgbuild.py'),
                                 os.path.join(DRI, name + '.s'),
                                 os.path.join(tmp, fname),
-                                '--check', os.path.join(BIN, fname), '--tmp', tmp],
+                                '--check', os.path.join(bdir, fname), '--tmp', tmp],
                                capture_output=True, text=True)
             line = (r.stdout + r.stderr).strip().split('\n')[-1]
             print(line.replace(tmp + '/', ''))
@@ -134,12 +197,16 @@ def gen():
         raise SystemExit('run tools/getkit.py --gemsrc first (the GEM/3 sources)')
     os.makedirs(DRI, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
-        for name, fname, kind in PROGRAMS:
+        only = sys.argv[2:]          # gemdri.py gen NAME...: only those
+        for name, fname, kind, bdir in PROGRAMS:
+            if only and name not in only:
+                continue
             d = os.path.join(tmp, name + '.txt')
             open(d, 'w').write(DESCR[name] + '\n')
             cmd = [sys.executable, os.path.join(HERE, 'prgdis.py'),
-                   os.path.join(BIN, fname), os.path.join(DRI, name + '.s'),
-                   '--tmp', tmp, '--descr', d, '--csrc', CSRC]
+                   os.path.join(bdir, fname), os.path.join(DRI, name + '.s'),
+                   '--tmp', tmp, '--descr', d, '--csrc', CSRC,
+                   '--notes', os.path.join(DRI, name + '.notes')]
             if kind:
                 cmd += ['--kind', kind]
             run(cmd)
