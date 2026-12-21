@@ -31,3 +31,28 @@ IO_FSTRG        equ     3               ; d2 = bytes, a1 = buffer -> d1 = count
 IO_SSTRG        equ     7               ; d2 = bytes, a1 = buffer
 ; errors
 ERR_EF          equ     -10
+; more file system calls (trap #3)
+FS_POSAB        equ     66              ; d1 = position -> d1
+FS_POSRE        equ     67              ; d1 = offset (signed) -> d1
+FS_MDINF        equ     69              ; a1 = 16 byte name buffer -> d1 = free | good << 16
+FS_HEADR        equ     71              ; d2 = length, a1 = buffer -> d1 = bytes
+FS_RENAME       equ     74              ; a1 = new name (QL string, no device)
+ERR_NF          equ     -7
+ERR_EX          equ     -8
+ERR_IU          equ     -9
+; GEMDOS errors
+E_OK            equ     0
+E_ERROR         equ     -1
+E_INVFN         equ     -32
+E_FILNF         equ     -33
+E_PTHNF         equ     -34
+E_NHNDL         equ     -35
+E_ACCDN         equ     -36
+E_IHNDL         equ     -37
+E_NSMEM         equ     -39
+E_IMBA          equ     -40
+E_DRIVE         equ     -46
+E_NMFIL         equ     -49
+E_WRITF         equ     -10
+FS_FLUSH       equ     65
+FS_HEADS       equ     70              ; a1 = 14 byte header, d2 = 14

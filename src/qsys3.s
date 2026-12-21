@@ -13,6 +13,7 @@ ROWS            equ     25
 entry:  bra     q3_main
         include "qplat.s"
         include "q3test.s"
+        include "qutil.s"
         include "gemvdi.s"
 font:   incbin  "font.bin"              ; ROM font (until the 6x10 of the plan)
         even

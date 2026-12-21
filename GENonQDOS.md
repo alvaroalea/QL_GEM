@@ -485,10 +485,73 @@ QIMI reutilice la rutina residente en vez de enlazar otra; el último recurso
 ROM (la 6x10 libre se convierte más adelante); los eventos solo llegan a una
 cola y a las variables del VDI: el AES aún no los consume (fase 5).
 
-**Fase 4 — QOS memoria y ficheros (L).** Asignador, Fopen..Fsnext por QDOS,
+**Fase 4 — QOS memoria y ficheros (L). HECHA el 2026-12-20** (ver nota al final). Asignador, Fopen..Fsnext por QDOS,
 nombres (sección 4, etapa a: traducción de unidades), `Dfree`, fechas.
-Pruebas de unidad en ensamblador/C del anfitrión contra directorios de sQLux:
+Pruebas de unidad en ensamblador del anfitrión contra directorios de sQLux:
 crear, escribir, leer, listar con comodines, renombrar, borrar, seek.
+
+*Resultado de la fase 4:* `src/qos.s` (+ `src/qos.inc`, `src/qutil.s` con la
+conversión de fechas compartida con la plataforma), probado por `src/q4test.s`
+y `test/phase4.py`: **87 comprobaciones PASS en JS y en Minerva 1.98**, y el
+trabajo vuelve a BASIC.
+- Convención: la de GEMDOS (`move.w #fn,-(sp)`, argumentos en la pila, `jsr
+  qos_call`, resultado en `d0`, negativo = error GEMDOS; se conservan `d3-d7/a3-a6`).
+  Funciones: `Dsetdrv $0E`, `Dgetdrv $19`, `Fsetdta $1A`, `Super $20`,
+  `Dfree $36`, `Dcreate/Ddelete $39/$3A` (`Dcreate`: `IO.OPEN` nuevo + `FS.HEADS`
+  con el tipo 255 en la cabecera; `Ddelete`: `IO.DELET`), `Dsetpath $3B`, `Fcreate $3C`, `Fopen $3D`, `Fclose $3E`,
+  `Fread $3F`, `Fwrite $40`, `Fdelete $41`, `Fseek $42`, `Fattrib $43` (solo
+  comprueba que existe), `Dgetpath $47`, `Malloc/Mfree/Mshrink $48-$4A`,
+  `Fsfirst/Fsnext $4E/$4F`, `Frename $56`, `Fdatime $57` (leer; escribir se ignora).
+  `Pexec/Pterm` devuelven -32 hasta la fase 5.
+- Memoria: el montón de QOS **no usa `MT.ALCHP`**, sino el final del espacio de
+  datos del propio trabajo: `qboot` reserva `HEAP_LEN` bytes más (`HEAP_K`, 256K
+  por defecto, en `tools/qbuild.py`) y se los pasa a la imagen en `a1/d1`.
+  Es memoria de expansión (rápida) y no hay que devolverla. Primer hueco,
+  cabeceras de 8 bytes, unión de vecinos, `Malloc(-1)` = mayor bloque, `Mfree`
+  de algo inválido o doble = -40.
+- Nombres (etapa a): `X:\DIR\NOMBRE.EXT` -> `UUUU_DIR_NOMBRE_EXT`, `.`/`..`
+  resueltos, ruta relativa = unidad y directorio actuales (se guardan por
+  unidad). La tabla de unidades `A..P` viene por defecto (A=FLP1, B=FLP2,
+  C=RAM1, D=WIN1) o de la variable de SuperBASIC `D$` (`D$="A=FLP1,G=RAM1"`;
+  `qboot` la lee de las variables de BASIC, no hay ningún fichero: **`EXEC prog;"texto"`
+  no entrega el texto en la pila en sQLux**, y en otros proyectos ya se decía que
+  cuelga sin TK2). Si `D$` no existe quedan los valores por defecto.
+  `Dsetpath` comprueba que el directorio existe (entrada de tipo 255 en el
+  listado de su padre).
+- Búsquedas: `Fsfirst/Fsnext` leen el directorio con `IO.OPEN` modo 4 y filtran
+  por el prefijo del directorio (sQLux lista `games_pong_prg`); `*`, `?`, `*.*`;
+  nombre y extensión se parten por el **último** `_`; los directorios solo con
+  el atributo $10; los nombres que no caben en 8+3 no se ven (límite de la
+  etapa a). Tamaño = longitud de la entrada - 64 (la entrada del directorio
+  incluye la cabecera); fecha de la entrada (+52).
+- Ficheros: leer y escribir en bloques de 16K; `Fopen` de solo lectura abre
+  compartido (modo 1) y para escribir exclusivo (modo 0); `Fcreate` = borrar +
+  `IO.OPEN` nuevo (pisa); `Fseek` con `FS.POSAB`/`FS.POSRE`/`FS.HEADR`;
+  `Frename` con `FS.RENAME` y el nombre nuevo sin unidad. 16 ficheros abiertos
+  a la vez (el 17º da -35).
+
+Lo aprendido (ver `docs/correcciones/hallazgos-nuevos.md`):
+- **`MT.ALCHP` de más de ~64K se queda colgado en JS (sQLux)** con el hueco bajo
+  de la RAM interna casi agotado: el montón sale del espacio de datos del trabajo.
+- **Modos de `IO.OPEN`:** 0 = viejo exclusivo, 1 = viejo compartido (solo lectura
+  para `FS.RENAME`: da -20), 2 = nuevo, 4 = directorio. `FS.RENAME` exige el 0.
+- **`FS.HEADR` devuelve la longitud *de datos*** (sin los 64 bytes), mientras que
+  en el listado del directorio la longitud los incluye.
+- **`IO.SSTRG`/`IO.FSTRG`** necesitan `d1 = 0` a la entrada y devuelven en `d1.w`.
+- **Muchas escrituras diminutas seguidas a un fichero** (una por línea del log)
+  dejaban el trabajo colgado de forma intermitente (cambiaba con el tamaño del
+  código); con una sola escritura al final no ha vuelto a pasar. En el
+  emulador; sin verificar si es de sQLux o de QDOS.
+- **El nombre de un directorio distingue mayúsculas en el anfitrión de sQLux**
+  (`FLP1_GAMES_` lista la raíz si el directorio es `games`): en discos QDOS reales
+  no es así; las pruebas usan minúsculas para el directorio.
+- **`bss_end` debe exportarse** (`IMG_END equ bss_end`): sin eso el bloque de
+  la imagen salía corto y las variables pisaban el montón de QDOS (cuelgues
+  que cambiaban con cualquier retoque del código). `tools/qbuild.py` ya lo exige.
+
+Límites: sin hardware real; nombres que no caben en 8+3 invisibles hasta la
+fase 6; no se crean directorios; `Fattrib`/`Fdatime` de escritura sin efecto;
+`Dfree` supone sectores de 512 y 1 sector por cluster.
 
 **Fase 5 — AES y VDI en modo usuario (L).** Retirar `RWA/SUP/MEM/FS/CON/TIME`
 del enlace (`tools/gembuild.py`); parchear en `gem.s`: `_gemdos`/`___BDOS`

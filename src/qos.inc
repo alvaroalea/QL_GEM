@@ -1,0 +1,21 @@
+; qos.inc - variables of QOS (included in the bss of the image)
+QOS_NHAND       equ     16              ; open files (handles 6..21)
+QOS_NDTA        equ     4               ; searches (Fsfirst) kept open
+QOS_DTASZ       equ     64
+qos_heap        rs.l    1               ; the GEM heap (MT.ALCHP block)
+qos_heap_len    rs.l    1
+qos_dta         rs.l    1               ; current DTA (Fsetdta)
+qos_curdrv      rs.w    1
+qos_rsvd        rs.w    1
+qos_hand        rs.l    QOS_NHAND       ; QDOS channel of each handle (0: free)
+qos_dtab        rs.b    QOS_NDTA*QOS_DTASZ
+qos_drv         rs.b    16*4            ; unit of each drive letter, "FLP1" (0: none)
+qos_path        rs.b    16*64           ; current directory of each drive "A_B_"
+qos_nm1         rs.b    64              ; QDOS name: word length + text
+qos_nm2         rs.b    64
+qos_tmp         rs.b    128
+qos_ebuf        rs.b    64              ; one directory entry
+qos_defdta      rs.b    44
+qos_cfg         rs.b    512
+qos_curtab      rs.l    1               ; (Fsfirst: entry of qos_dtab in use)
+qos_lerr        rs.l    1

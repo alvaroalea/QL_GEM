@@ -8,7 +8,8 @@
 ;  1. save the display mode; mode 4; open a 512x256 console and clear it
 ;  2. MT_ALCHP a block for the image (+ its variables), copy the image and
 ;     relocate it with the table of tools/reloc.py (as the old loader did)
-;  3. call the image (jsr) with a0 = console channel, d3 = key timeout
+;  3. call the image (jsr) with a0 = console channel, d3 = key timeout,
+;     a3 = SuperBASIC's D$ value (word length + text, or 0), a1/d1 = a free memory area (the top of the data space: HEAP_LEN bytes)
 ;     (-1 = wait for ever); it returns d0 = QDOS error / 0
 ;  4. free the block, close the console, restore the mode, MT_FRJOB (self)
 ; The screen is not saved: SuperBASIC's windows are redrawn by its MODE/CLS.
@@ -25,6 +26,10 @@ FAST_RAM        equ     $40000          ; start of the expansion RAM
         ifnd    QTEST
 QTEST           equ     0
         endif
+        ifnd    HEAP_LEN
+HEAP_LEN        equ     0               ; bytes of the data space given to the image
+        endif
+STACK_RES       equ     4096
         ifnd    KEY_TIMEOUT
 KEY_TIMEOUT     equ     -1
         endif
@@ -38,7 +43,8 @@ start:  bra.s   go
         dc.b    "qboot"
         even
 
-go:     moveq   #MT_INF,d0
+go:     move.l  sp,-(sp)                ; (entry sp: the top of our data space)
+        moveq   #MT_INF,d0
         trap    #1
         move.l  d1,d7                   ; d7 = our job id
         ; ---- 1. screen
@@ -130,6 +136,11 @@ go:     moveq   #MT_INF,d0
         ; ---- 3. run
         move.l  a5,a2
         add.l   #IMG_ENTRY-IMG_BASE,a2
+        move.l  (sp),a1                 ; the heap: the top of our data space
+        lea     -STACK_RES(a1),a1       ;   (below a stack) HEAP_LEN bytes
+        sub.l   #HEAP_LEN,a1
+        move.l  #HEAP_LEN,d1
+        bsr     basic_d                 ; a3 = the value of the SuperBASIC variable D$ (or 0)
         move.l  a4,a0
         move.l  #KEY_TIMEOUT,d3
         jsr     (a2)
@@ -153,6 +164,65 @@ go:     moveq   #MT_INF,d0
         moveq   #0,d3
         trap    #1
 .hang   bra.s   .hang                   ; (not reached)
+
+; a3 = pointer to the value (word length + text) of the SuperBASIC string D$,
+; or 0. Read from the SuperBASIC job (sysvar SV_BASIC $10 -> job; its name
+; table, as QL_XCom/QL_Mac do); sQLux checked: EXEC prog;"text" does not
+; deliver the text on the stack.
+basic_d:
+        movem.l d1-d3/a0-a2/a4-a6,-(sp)
+        moveq   #MT_INF,d0
+        trap    #1                      ; a0 = system variables
+        move.l  $20(a0),d2              ; end of RAM
+        cmp.l   #$20000,d2
+        bls   .none
+        cmp.l   #$1000000,d2
+        bhi   .none
+        move.l  $10(a0),d0              ; SuperBASIC's job
+        cmp.l   #$20000,d0
+        blo   .none
+        cmp.l   d2,d0
+        bhs   .none
+        move.l  d0,a6
+        lea     $68(a6),a6              ; its data area
+        move.l  a6,a1
+        add.l   $18(a6),a1              ; a1 = names table
+        move.l  a6,a2
+        add.l   $1C(a6),a2              ; a2 = its end
+        move.l  a6,a4
+        add.l   $20(a6),a4              ; a4 = name list
+        move.l  a6,a5
+        add.l   $28(a6),a5              ; a5 = values
+        cmp.l   a2,a1
+        bhi   .none
+.l      cmp.l   a2,a1
+        bhs   .none
+        cmp.b   #1,1(a1)                ; a string
+        bne.s   .n
+        tst.l   4(a1)
+        bmi.s   .n
+        move.w  2(a1),d0
+        lea     0(a4,d0.w),a0           ; the name: length byte + text
+        cmp.b   #2,(a0)
+        bne.s   .n
+        move.b  1(a0),d0
+        and.b   #$DF,d0
+        cmp.b   #'D',d0
+        bne.s   .n
+        cmp.b   #'$',2(a0)
+        bne.s   .n
+        move.l  a5,a3
+        add.l   4(a1),a3
+        cmp.l   #$20000,a3
+        blo   .none
+        cmp.l   d2,a3
+        bhs   .none
+        bra.s   .x
+.n      addq.l  #8,a1
+        bra.s   .l
+.none   sub.l   a3,a3
+.x      movem.l (sp)+,d1-d3/a0-a2/a4-a6
+        rts
 
         if      QTEST
 ; creates the (empty) file flp1_fr<MT_FREE in hex>; "already exists" is the

@@ -7,6 +7,7 @@ usage: qbuild.py [OUTDIR] [--rom ROM]     (default build/q)
 Writes OUTDIR/qboot       phase 2 test image, waits for a key for ever
        OUTDIR/qboot_t     same, 5-frame timeout, logs MT.FREE as a file name
        OUTDIR/qgem3       phase 3: platform layer + VDI + test program
+       OUTDIR/qgem4       phase 4: QOS + its test program (Q4DRV=A drive letter)
        OUTDIR/GEM_KEY_EN, GEM_KEY_ES   key tables (tools/mkkeys.py)
 The executables are host files of a "qdos-like" sQLux directory (XTcc
 trailer); OUTDIR/q.img is a QDOS floppy image (tools/mkqldisk.py).
@@ -44,17 +45,23 @@ def build_image(out, src, extra_incs=(), defs=None):
     base, image = builds[0]
     offs = reloc.find(builds)
     entry = syms0['entry']
-    end = syms0.get('bss_end', base + len(image))
+    end = syms0.get('bss_end')
+    if end is None:                 # (an image with variables must export it:
+        end = base + len(image)     #  `IMG_END equ bss_end`, or the span is too short)
+        if 'bss_start' in syms0:
+            sys.exit('%s: bss_end is not exported (add IMG_END equ bss_end)' % src)
     span = (end - base + 255) & ~255
     return image, offs, entry, span
 
 
-def build_loader(out, name, image, offs, entry, span, extra):
+def build_loader(out, name, image, offs, entry, span, extra, heap=0):
     base = BASES[0]
+    image = image + b'\0' * (-len(image) % 4)    # qboot copies whole longs: a last word would be lost
     open(os.path.join(out, 'qimage.bin'), 'wb').write(image)
     open(os.path.join(out, 'qreloc.bin'), 'wb').write(reloc.table(offs))
     d = {'IMG_BASE': base, 'IMG_LEN': len(image), 'IMG_SPAN': span,
          'IMG_ENTRY': entry}
+    d['HEAP_LEN'] = heap
     d.update(extra)
     p = os.path.join(out, name)
     common.vasm(os.path.join(common.SRC, 'qboot.s'), p, d,
@@ -63,7 +70,7 @@ def build_loader(out, name, image, offs, entry, span, extra):
     raw = open(p, 'rb').read()
     open(p + '.raw', 'wb').write(raw)
     with open(p, 'ab') as f:                    # sQLux "qdos-like" trailer
-        f.write(b'XTcc' + struct.pack('>L', DATASPACE))
+        f.write(b'XTcc' + struct.pack('>L', DATASPACE + heap))
     print('%s: %d bytes loader + %d image (%d relocations, span %d)'
           % (name, n - len(image) - len(reloc.table(offs)), len(image),
              len(offs), span))
@@ -93,11 +100,22 @@ def main():
     image, offs, entry, span = build_image(out, 'qsys3.s', [GSRC],
                                            {k: os.environ[k] for k in ('NOKEYROW', 'Q3_SECS', 'NOLOG')
                                             if k in os.environ})
-    build_loader(out, 'qgem3', image, offs, entry, span, {})
+    build_loader(out, 'qgem3', image, offs, entry, span, {}, int(os.environ.get('HEAP3_K', '0')) * 1024)
+    # phase 4: QOS and its test program
+    q4 = {'Q4DRV': ord(os.environ.get('Q4DRV', 'A'))}
+    if 'Q4MASK' in os.environ:
+        q4['Q4MASK'] = int(os.environ['Q4MASK'])
+    if 'Q4PARAM' in os.environ:
+        q4['Q4PARAM'] = 1
+    if 'Q4SKIP' in os.environ:
+        q4['Q4SKIP'] = 1
+    image, offs, entry, span = build_image(out, 'qsys4.s', [], q4)
+    heap4 = int(os.environ.get('HEAP_K', '256')) * 1024
+    build_loader(out, 'qgem4', image, offs, entry, span, {'QTEST': 1} if os.environ.get('Q4QT') else {}, heap4)
     raw = []
-    for name in ('qboot', 'qboot_t', 'qgem3'):
+    for name in ('qboot', 'qboot_t', 'qgem3', 'qgem4'):
         raw.append('%s.raw=%s:exec=%d' % (os.path.join(out, name), name,
-                                          DATASPACE))
+                                          DATASPACE + (heap4 if name == 'qgem4' else 0)))
     subprocess.run([sys.executable, os.path.join(common.HERE, 'mkqldisk.py'),
                     os.path.join(out, 'q.img'), 'QBOOT'] + raw, check=True,
                    stdout=subprocess.DEVNULL)
