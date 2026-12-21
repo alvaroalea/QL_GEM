@@ -1,0 +1,16 @@
+#E 7B 
+#W 00 00 0E 01 47 0B 00 @
+#W 00 00 0E 0D 47 0B 00 @
+#W 00 00 12 03 40 10 00 @
+#W 00 00 0E 01 47 17 00 @
+#M 00 00 01 FF A FLP1@ @ 
+#M 00 01 01 FF B FLP2@ @ 
+#M 00 02 00 FF C RAM1@ @ 
+#M 00 03 00 FF D WIN1@ @ 
+#T 06 04 03 FF   TRASH@ @ 
+#F FF 19   @ *@ 
+#D FF 02   @ *@ 
+#G 08 FF   *_APP@ @ 
+#P 08 FF   *_PRG@ @ 
+#G 0F 28   NOTEPAD_APP@ *_TXT@ 
+#G 12 23   DESKTOP_APP@ @ 

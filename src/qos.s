@@ -91,6 +91,23 @@ qos_init:
 .x      movem.l (sp)+,d1-d7/a0-a6
         rts
 
+; the unit of a drive letter: d0.b = letter -> a0 = "FLP1" (4 bytes, not NUL ended) or 0
+qos_unit:
+        and.w   #$FF,d0
+        bsr     qos_upc
+        sub.b   #'A',d0
+        bcs.s   .no
+        cmp.b   #16,d0
+        bhs.s   .no
+        and.w   #$FF,d0
+        lsl.w   #2,d0
+        lea     qos_drv,a0
+        add.w   d0,a0
+        tst.b   (a0)
+        bne.s   .x
+.no     suba.l  a0,a0
+.x      rts
+
 ; closes everything and gives the heap back
 qos_exit:
         movem.l d0-d7/a0-a6,-(sp)
@@ -206,7 +223,20 @@ qos_call:
         jsr     (a1)
         bra.s   .x
 .bad    moveq   #E_INVFN,d0
-.x      movem.l (sp)+,d3-d7/a3-a6
+.x
+        ifd     QOS_TRACE
+        movem.l d1/a0,-(sp)             ; ring of the last calls: function.w, result.w, 1st argument.l
+        move.w  qos_trp,d1
+        lea     qos_trb,a0
+        move.w  -2(a6),0(a0,d1.w)       ; (a6 is past the function word)
+        move.w  d0,2(a0,d1.w)
+        move.l  (a6),4(a0,d1.w)
+        addq.w  #8,d1
+        and.w   #255,d1
+        move.w  d1,qos_trp
+        movem.l (sp)+,d1/a0
+        endc
+        movem.l (sp)+,d3-d7/a3-a6
         rts
 
 QF      macro
@@ -243,11 +273,19 @@ qos_fntab:
         QF      $4F,qf_fsnext
         QF      $56,qf_frename
         QF      $57,qf_fdatime
+        ifd     QOS_PRESENT
+        QF      $FF,qf_ticks
+        endc
         dc.w    -1
 
 qf_none:
         moveq   #0,d0
         rts
+        ifd     QOS_PRESENT
+qf_ticks:                               ; the 50 Hz counter (QM games: qg_ticks)
+        move.l  q_tick,d0
+        rts
+        endc
 qf_super:                               ; there is no supervisor: always "user"
         moveq   #0,d0
         rts
@@ -1191,8 +1229,21 @@ qf_ddelete:
 ; ---------------------------------------------------------------- search
 ; Fsfirst(pattern.l, attr.w), Fsnext(): the state is in qos_dtab (one entry
 ; per DTA address): dta.l, channel.l, attr.w, prefix length.w, pattern: base
-; (9 bytes) and extension (4 bytes) from +12, prefix text from +26.
+; (9 bytes) and extension (4 bytes) from +12 (QOS_UNDER: the whole pattern from
+; +12), prefix text from +54.
+        ifd     QOS_UNDER
+QPAT    equ     112
+QPLEN   equ     40
+        else
+QPAT    equ     96
+QPLEN   equ     12
+        endc
 qf_fsfirst:
+        cmp.w   #8,4(a6)                ; the volume label: there is none
+        bne.s   .nl
+        moveq   #E_FILNF,d0
+        rts
+.nl
         move.l  (a6),a0                 ; copy the specification
         lea     qos_tmp,a1
         moveq   #0,d1                   ; (index of the last "\" or ":" + 1)
@@ -1214,11 +1265,17 @@ qf_fsfirst:
         lea     qos_tmp,a0
         clr.b   0(a0,d6.w)
         move.l  (a6),a2                 ; the pattern part of the original
-        add.w   d6,a2                   ;   (qos_tmp+96, in capitals)
-        lea     qos_tmp+96,a1
-        moveq   #12,d0                  ; (at most 12 characters are looked at)
+        add.w   d6,a2                   ;   (qos_tmp+QPAT, in capitals)
+        lea     qos_tmp+QPAT,a1
+        moveq   #QPLEN,d0               ; (at most QPLEN characters are looked at)
 .pc     move.b  (a2)+,d1
-        bsr   .up
+        bsr     .up
+        ifd     QOS_UNDER
+        cmp.b   #'.',d1                 ; the extension separator is "_"
+        bne.s   .pk
+        moveq   #'_',d1
+.pk
+        endc
         move.b  d1,(a1)+
         beq.s   .pd
         dbra    d0,.pc
@@ -1254,12 +1311,29 @@ qf_fsfirst:
         subq.w  #5,d0
         move.w  d0,10(a5)
         lea     qos_nm1+2+5,a0
-        lea     26(a5),a1
+        lea     54(a5),a1
         subq.w  #1,d0
         bmi.s   .np
 .pf     move.b  (a0)+,(a1)+
         dbra    d0,.pf
-.np     lea     qos_tmp+96,a0           ; pattern -> base (8) and extension (3)
+.np
+        ifd     QOS_UNDER
+        lea     qos_tmp+QPAT,a0         ; the pattern is matched against the whole name;
+        cmp.b   #'*',(a0)               ;   "*_*" (GEMDOS "*.*") is "*"
+        bne.s   .pu0
+        cmp.b   #'_',1(a0)
+        bne.s   .pu0
+        cmp.b   #'*',2(a0)
+        bne.s   .pu0
+        tst.b   3(a0)
+        bne.s   .pu0
+        clr.b   1(a0)
+.pu0    lea     12(a5),a1
+.pu     move.b  (a0)+,(a1)+
+        bne.s   .pu
+        bra     .open
+        endc
+        lea     qos_tmp+QPAT,a0         ; pattern -> base (8) and extension (3)
         lea     12(a5),a1
         moveq   #0,d1
 .pb     move.b  (a0)+,d0
@@ -1297,7 +1371,11 @@ qf_fsfirst:
         moveq   #4,d3
         lea     qos_nm1,a0
         trap    #2
-        tst.l   d0
+        cmp.l   #ERR_IU,d0              ; the directory is open in another search:
+        bne.s   .o2                     ;   QDOS lets it be open once, so the
+        bsr     qos_closesrch           ;   older searches are given up
+        bra.s   .open
+.o2     tst.l   d0
         bne.s   .oerr
         move.l  a0,4(a5)
         bra.s   qos_search
@@ -1310,6 +1388,25 @@ qf_fsfirst:
         bhi.s   .ux
         sub.b   #32,d1
 .ux     rts
+
+; closes the channel of every search but the one in a5 (their Fsnext ends)
+qos_closesrch:
+        movem.l d7/a4-a5,-(sp)
+        move.l  a5,a4
+        lea     qos_dtab,a5
+        moveq   #QOS_NDTA-1,d7
+.l      cmp.l   a4,a5
+        beq.s   .n
+        move.l  4(a5),d0
+        beq.s   .n
+        clr.l   4(a5)
+        move.l  d0,a0
+        moveq   #IO_CLOSE,d0
+        trap    #2
+.n      lea     QOS_DTASZ(a5),a5
+        dbra    d7,.l
+        movem.l (sp)+,d7/a4-a5
+        rts
 
 qf_fsnext:
         move.l  qos_dta,d1
@@ -1339,7 +1436,7 @@ qos_search:
         beq.s   .np
         cmp.w   d1,d6
         bls     .next
-        lea     26(a5),a1
+        lea     54(a5),a1
         move.l  a0,a2
         move.w  d1,d2
         subq.w  #1,d2
@@ -1357,10 +1454,25 @@ qos_search:
         move.w  d6,d2
         subq.w  #1,d2
 .cu     move.b  (a0)+,d0
+        ifd     QOS_UNDER
+        move.b  d0,72-32(a1)            ; (original case at qos_tmp+72)
+        endc
         bsr     qos_upc
         move.b  d0,(a1)+
         dbra    d2,.cu
         clr.b   (a1)
+        ifd     QOS_UNDER
+        clr.b   72-32(a1)
+        cmp.b   #255,qos_ebuf+5         ; directories only if asked for
+        bne.s   .upat
+        btst    #4,9(a5)
+        beq     .next
+.upat   lea     12(a5),a0
+        lea     qos_tmp+32,a1
+        bsr     qos_wmatch
+        bne     .next
+        bra     .udta
+        endc
         ; ---- name / extension
         moveq   #-1,d5                  ; position of the last "_"
         cmp.b   #255,qos_ebuf+5
@@ -1425,7 +1537,7 @@ qos_search:
         bsr     qos_wmatch
         bne     .next
         ; ---- the DTA
-        move.l  (a5),a3
+.udta   move.l  (a5),a3
         clr.b   21(a3)
         cmp.b   #255,qos_ebuf+5
         bne.s   .fa
@@ -1443,6 +1555,12 @@ qos_search:
         moveq   #0,d0
 .sz2    move.l  d0,26(a3)
         lea     30(a3),a1
+        ifd     QOS_UNDER
+        lea     qos_tmp+72,a0           ; (the whole name, 36 characters at most)
+.nmu    move.b  (a0)+,(a1)+
+        bne.s   .nmu
+        bra.s   .ok
+        endc
         lea     qos_tmp,a0
 .nm     move.b  (a0)+,(a1)+
         bne.s   .nm

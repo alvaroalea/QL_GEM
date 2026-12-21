@@ -13,6 +13,9 @@ ROWS            equ     25
 
 entry:  bra     q5_main
 QOS_PRESENT     equ     1
+QOS_TRACE       equ     1
+QOS_UNDER       equ     1               ; names are QDOS names (extension after the last "_"), 36 characters
+
         include "qplat.s"
         include "qutil.s"
         include "qos.s"
@@ -67,6 +70,8 @@ q5_exf          rs.b    16
 q5_exr          rs.b    64
 q5_exu          rs.l    1
 q5_extab        rs.b    32
+qos_trp         rs.w    1
+qos_trb         rs.b    256
 q5_ring         rs.w    1
 q5_ringb        rs.b    64
         include "qos.inc"

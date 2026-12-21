@@ -16,11 +16,14 @@ GEM = os.path.join(ROOT, 'gemport', 'gem')
 
 def populate(d):
     shutil.copy(os.path.join(Q, 'qgem5'), d)
+    open(os.path.join(d, 'THIS_IS_A_LONG_NAME_FILE_TXT'), 'w').write('long name file\n')   # 28 characters
+    open(os.path.join(d, 'HELLO_TXT'), 'w').write('hello from a .TXT\n')
     for src, dst in ((os.path.join(Q, 'GEM.PRG'), 'GEM_PRG'),
                      (os.path.join(Q, 'DESKTOP.APP'), 'DESKTOP_APP'),
                      (os.path.join(GEM, 'GEM.RSC'), 'GEM_RSC'),
                      (os.path.join(GEM, 'DESKTOP.RSC'), 'DESKTOP_RSC'),
-                     (os.path.join(ROOT, 'gemsrc', 'DESKTOP.INF'), 'DESKTOP_INF')):
+                     (os.path.join(Q, 'NOTEPAD.APP'), 'NOTEPAD_APP'),
+                     (os.path.join(ROOT, 'gemsrc', 'DESKTOP_QL.INF'), 'DESKTOP_INF')):
         shutil.copy(src, os.path.join(d, dst))
     icn = os.path.join(d, 'DESKLO_ICN')
     subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'mkicons.py'), icn], check=True)

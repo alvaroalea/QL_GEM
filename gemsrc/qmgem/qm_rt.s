@@ -1,3 +1,25 @@
+; With QDOS defined (tools/mkgame.py --qdos) the programs run in the QDOS port
+; (GENonQDOS.md): there are no traps, the calls go through the system table whose
+; address is in the basepage at +$30: +0 GEMDOS (QOS), +4 VDI/AES.
+GEMDOS_CALL     macro
+        ifd     QDOS
+        movea.l q_tab,a0
+        movea.l (a0),a0
+        jsr     (a0)
+        else
+        GEMDOS_CALL
+        endc
+        endm
+AES_CALL        macro
+        ifd     QDOS
+        movea.l q_tab,a1
+        movea.l 4(a1),a1
+        jsr     (a1)
+        else
+        AES_CALL
+        endc
+        endm
+
 ; qm_rt.s - run time of the QMac games on GEM (c68 code, vasm syntax)
 ; C68 calling convention: arguments on the stack (4 bytes each), the caller
 ; removes them, result in d0, d0-d2/a0-a1 are free. The helpers of 32 bit
@@ -7,6 +29,9 @@
 
 start:
         move.l  4(sp),a0                ; the basepage (its command line is at +$80)
+        ifd     QDOS
+        move.l  $30(a0),q_tab
+        endc
         lea     stack_top,sp
         move.l  a0,-(sp)                ; argv: the basepage
         ; give back the memory the program does not use: GEMDOS lends it all, and
@@ -19,13 +44,13 @@ start:
         move.l  a0,-(sp)
         clr.w   -(sp)
         move.w  #$4A,-(sp)
-        trap    #1
+        GEMDOS_CALL
         lea     12(sp),sp
         clr.l   -(sp)                   ; argc
         jsr     _main
         move.w  d0,-(sp)                ; Pterm(d0)
         move.w  #$4C,-(sp)
-        trap    #1
+        GEMDOS_CALL
 .halt   bra     .halt
 
 ; long qg_aes(long pb) / qg_vdi(long pb): trap #2 (the AES may change registers)
@@ -33,23 +58,30 @@ _qg_aes:
         movem.l d2-d7/a2-a6,-(sp)
         move.l  48(sp),d1
         move.w  #$C8,d0
-        trap    #2
+        AES_CALL
         movem.l (sp)+,d2-d7/a2-a6
         rts
 _qg_vdi:
         movem.l d2-d7/a2-a6,-(sp)
         move.l  48(sp),d1
         move.w  #$73,d0
-        trap    #2
+        AES_CALL
         movem.l (sp)+,d2-d7/a2-a6
         rts
 
 ; long qg_ticks(void): 50 Hz counter (BIOS function 12 of this system)
 _qg_ticks:
+        ifd     QDOS
+        move.w  #$FF,-(sp)              ; (QOS function: the 50 Hz counter)
+        GEMDOS_CALL
+        addq.l  #2,sp
+        rts
+        else
         move.w  #12,-(sp)
         trap    #13
         addq.l  #2,sp
         rts
+        endc
 
 ; ---- 32 bit multiplication: 4(sp) * 8(sp)
 X_lmul:
@@ -226,7 +258,7 @@ _qg_fopen:
         move.w  d0,-(sp)
         move.l  14(sp),-(sp)
         move.w  #$3D,-(sp)
-        trap    #1
+        GEMDOS_CALL
         lea     8(sp),sp
         movem.l (sp)+,d2/a2
         rts
@@ -237,7 +269,7 @@ _qg_fcreate:
         move.w  d0,-(sp)
         move.l  14(sp),-(sp)
         move.w  #$3C,-(sp)
-        trap    #1
+        GEMDOS_CALL
         lea     8(sp),sp
         movem.l (sp)+,d2/a2
         rts
@@ -249,7 +281,7 @@ _qg_fread:
         move.l  20(sp),d0
         move.w  d0,-(sp)
         move.w  #$3F,-(sp)
-        trap    #1
+        GEMDOS_CALL
         lea     12(sp),sp
         movem.l (sp)+,d2/a2
         rts
@@ -261,7 +293,7 @@ _qg_fwrite:
         move.l  20(sp),d0
         move.w  d0,-(sp)
         move.w  #$40,-(sp)
-        trap    #1
+        GEMDOS_CALL
         lea     12(sp),sp
         movem.l (sp)+,d2/a2
         rts
@@ -271,7 +303,7 @@ _qg_fclose:
         move.l  12(sp),d0
         move.w  d0,-(sp)
         move.w  #$3E,-(sp)
-        trap    #1
+        GEMDOS_CALL
         addq.l  #4,sp
         movem.l (sp)+,d2/a2
         rts
@@ -284,7 +316,7 @@ _qg_fseek:
         move.w  d0,-(sp)                ; handle
         move.l  16(sp),-(sp)            ; offset
         move.w  #$42,-(sp)
-        trap    #1
+        GEMDOS_CALL
         lea     10(sp),sp
         movem.l (sp)+,d2/a2
         rts
@@ -292,7 +324,7 @@ _qg_fseek:
 _qg_dgetdrv:
         movem.l d2/a2,-(sp)
         move.w  #$19,-(sp)
-        trap    #1
+        GEMDOS_CALL
         addq.l  #2,sp
         movem.l (sp)+,d2/a2
         rts
@@ -301,7 +333,7 @@ _qg_fsetdta:
         movem.l d2/a2,-(sp)
         move.l  12(sp),-(sp)
         move.w  #$1A,-(sp)
-        trap    #1
+        GEMDOS_CALL
         addq.l  #6,sp
         movem.l (sp)+,d2/a2
         rts
@@ -312,7 +344,7 @@ _qg_fsfirst:
         move.w  d0,-(sp)
         move.l  14(sp),-(sp)
         move.w  #$4E,-(sp)
-        trap    #1
+        GEMDOS_CALL
         lea     8(sp),sp
         movem.l (sp)+,d2/a2
         rts
@@ -320,7 +352,7 @@ _qg_fsfirst:
 _qg_fsnext:
         movem.l d2/a2,-(sp)
         move.w  #$4F,-(sp)
-        trap    #1
+        GEMDOS_CALL
         addq.l  #2,sp
         movem.l (sp)+,d2/a2
         rts
@@ -330,7 +362,11 @@ _qg_dsetdrv:
         move.l  12(sp),d0
         move.w  d0,-(sp)
         move.w  #$0E,-(sp)
-        trap    #1
+        GEMDOS_CALL
         addq.l  #4,sp
         movem.l (sp)+,d2/a2
         rts
+
+        ifd     QDOS
+q_tab:  dc.l    0
+        endc

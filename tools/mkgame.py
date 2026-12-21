@@ -49,8 +49,10 @@ def gemdos_table(offs):
 
 
 def main():
-    name, out = sys.argv[1], sys.argv[2]
-    lang = sys.argv[3] if len(sys.argv) > 3 else 'en'
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    qdos = '--qdos' in sys.argv      # for the QDOS port: no traps, the calls go through the system table
+    name, out = args[0], args[1]
+    lang = args[2] if len(args) > 2 else 'en'
     tmp = tempfile.mkdtemp(prefix='mkgame')
     try:
         parts = GAMES[name] + SHIM
@@ -69,6 +71,8 @@ def main():
         subprocess.run([sys.executable, os.path.join(HERE, 'c68asm.py'), full,
                         os.path.join(SRC, 'qm_rt.s')] + asms, check=True)
         text = open(full).read()
+        if qdos:
+            text = 'QDOS    equ     1\n' + text
         builds = []
         for b in BASES:
             src = os.path.join(tmp, 'at%x.s' % b)

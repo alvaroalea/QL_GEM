@@ -123,8 +123,11 @@ def main():
         os.makedirs(tmp, exist_ok=True)
         subprocess.run([sys.executable, os.path.join(common.HERE, 'prgbuild.py'),
                         os.path.join(qp, src), os.path.join(out, prg), '--tmp', tmp], check=True)
+    # the apps of the Desktop: NOTEPAD for the QDOS runtime (no traps)
+    subprocess.run([sys.executable, os.path.join(common.HERE, 'mkgame.py'), 'notepad',
+                    os.path.join(out, 'NOTEPAD.APP'), 'en', '--qdos'], check=True)
     image, offs, entry, span = build_image(out, 'qsys5.s', [GSRC])
-    heap5 = int(os.environ.get('HEAP5_K', '300')) * 1024
+    heap5 = int(os.environ.get('HEAP5_K', '360')) * 1024
     build_loader(out, 'qgem5', image, offs, entry, span, {}, heap5)
     raw = []
     for name in ('qboot', 'qboot_t', 'qgem3', 'qgem4', 'qgem5'):

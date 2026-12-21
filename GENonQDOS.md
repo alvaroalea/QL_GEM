@@ -592,12 +592,71 @@ CPU al máximo; la pila del kernel de cada proceso AES es de ~1,8 KB; queda un
 anillo de depuración de 16 llamadas (`q5_ring`) en `qglue.s`. Rutas todavía
 `A:\`.
 
-**Fase 6 — Rutas y unidades de verdad (L).** Auditoría de la sección 6 y
+**Fase 6 — Rutas y unidades de verdad (L). HECHA el 2026-12-21, con los límites de abajo** (ver el estado al final de la fase). Auditoría de la sección 6 y
 cambios (4b): nombres de 4 caracteres y `_`, anchos de campo a 36, iconos de
 unidad por nombre, títulos, `DESKTOP.INF`, selector de ficheros, extensiones.
 Cambia el formato de las asociaciones (`#G` por extensión). Criterio: el Desktop
 lista `FLP1_` y `RAM1_`, abre un `.TXT` en NOTEPAD, copia y borra ficheros,
 crea carpetas en `WIN1_`.
+
+*Estado de la fase 6 (2026-12-21).*
+**6.1 HECHO — etapa (a) comprobada de punta a punta.** `test/phase6.py` (JS y Minerva:
+PASS) maneja el Desktop de `qgem5` con ratón y teclado y lee las llamadas GEMDOS
+que hace del anillo de trazas de QOS (`qos_trb`, `QOS_TRACE` en `qsys5.s`): el
+doble clic en FLP1 abre la ventana `A:\` y la lista termina bien (`Fsfirst`=0,
+`Fsnext`... `-49`), y *File > New Folder* + `new` + Return hace `Dcreate("A:\NEW")`=0 y
+la ventana pasa de 10 a 11 entradas. Esto destapó un fallo de QOS: la ventana salía
+con «0 items» porque `Fsfirst` con otra DTA abría el directorio mientras la búsqueda
+anterior seguía abierta (QDOS contesta `ERR.IU`); ahora `Fsfirst` cierra las otras
+búsquedas y reintenta (`qos_closesrch`). Pendiente de comprobar: copiar, borrar y
+lanzar un programa desde el Desktop (`_dos_exec`).
+**Auditoría de la etapa (b)** (sobre `desktop.s`/`gem.s`, medida el 2026-12-21):
+- Sintaxis de rutas: 11 sitios con `'\'` y 9 con `':'` en `gem.s`; 14 y 3 en
+  `desktop.s`; letra de unidad (`+'A'`, `-'A'`): 5 en `gem.s`, ~8 en `desktop.s`;
+  punto de extensión: 13 y 15. Todo esto se parchea con `qpatch.py`.
+- El ancho de los nombres es lo caro. `FNODE` (36 bytes: `next` 0, `junk` 4, `attr` 5,
+  `time` 6, `date` 8, `size` 10, `name[14]` 14, `obid` 28, `pa` 30) vive en la tabla
+  `_G` (400 nodos, `fn_init` con `muls #$24`), seguida de otras tablas de `_G` con
+  desplazamientos *inmediatos* (`$3d88`, `$4f88`, `$798a`...): no se puede ensanchar
+  sin tocar todos. Camino viable: nodos de 58 bytes (`name[38]`) y menos nodos (248
+  en el mismo hueco de 14400 bytes), cambiando `fn_init`, los `$1c`/`$1e` de `obid`/`pa`
+  de los usos de `FNODE` (los usos de `f_name` en las fuentes GEM/3 son ~20), la DTA
+  (el nombre va en el byte 30, 14 bytes) y `movs 0x17` de `pn_active`. Además
+  `fmt_str`/`unfmt_str` convierten `NOMBRE.EXT` a campos fijos `________.___` de las
+  plantillas del RSC (nuevo directorio, información, renombrar...): hay que editar
+  `DESKTOP.RSC` y `GEM.RSC` (selector de ficheros) además del código.
+- La extensión con `_`: cambiar los 28 sitios de `'.'` a «último `_`».
+- Unidades de 4 caracteres: la unidad es un número 0-15 en las estructuras del
+  Desktop (iconos, `PNODE`, `dos_sdrv`); propuesta: conservar el número como clave y
+  mostrar/aceptar `FLP1_` solo en las cadenas de ruta (título de ventana, selector).
+**Resultado (2026-12-21).** Desviación consciente del plan 4b: *dentro* del AES y el
+Desktop se mantiene la sintaxis `X:\DIR\NOMBRE_EXT` (la letra A..P es la clave
+interna) y QOS la traduce a `UUUU_DIR_NOMBRE_EXT`; solo se muestra `FLP1_` donde ve
+el usuario (título de ventana: `_win_sname` pregunta a QOS por la unidad de la
+letra, `qsys_tab+16`). Hecho y comprobado en sQLux (JS y Minerva):
+- Nombres QDOS verbatim de hasta 36 caracteres: `FNODE` de 76 bytes (nombre en
+  `+0x24`, 38 bytes), 256 nodos por directorio, DTA de 72 bytes en Desktop y AES,
+  fila de la vista de texto de 68 columnas (`THIS_IS_A_LONG_NAME_FILE_TXT` se
+  ve entero). El bss de `GEM.PRG`/`DESKTOP.APP` crece (`qpatch.py`) y el heap por
+  defecto de `qgem5` baja a 360K (con 400K no cabe en 640K).
+- Extensión = lo que sigue al último `_` (`_scasb`, `_fpd_parse`, `_fpd_bldspec`,
+  `_wildcmp` reescrita: `*`, `?`, listas con comas, `.`≡`_`, `*.*`≡todo).
+- `DESKTOP_QL.INF` (unidades `FLP1`, `FLP2`, `RAM1`, `WIN1`; asociaciones `*_APP`,
+  `*_PRG`, `NOTEPAD_APP` para `*_TXT`). `NOTEPAD.APP` se construye para QDOS
+  (`mkgame.py --qdos`: `qm_rt.s` llama por la tabla del sistema, sin traps; función
+  QOS `$FF` = contador de 50 Hz). Doble clic en un `.TXT` lo abre en NOTEPAD
+  (comprobado con captura: el título muestra el nombre largo y el texto).
+- `test/phase6.py` 4/4 PASS (JS y Min), `test/phase5.py` PASS (JS y Min).
+**Límites que quedan:** los diálogos del RSC (nueva carpeta, información,
+renombrar, campo del selector de ficheros) siguen con campos 8+3: no hay
+herramienta de edición de RSC, y escribir un nombre de 36 caracteres en el campo
+del selector podría desbordar su buffer; el selector y las etiquetas de unidad
+muestran `A:`; copiar/borrar y lanzar un programa (`_dos_exec`) desde el Desktop
+no se han probado a mano; nada de esto en hardware real.
+**Orden previsto (histórico):** 6.2 nombres largos con la sintaxis actual (`A:\DIR\NOMBRE.EXT`,
+hasta 36 caracteres, DTA y `FNODE` ensanchados; QOS deja de ocultar nombres);
+6.3 extensión con `_`; 6.4 unidades `FLP1_`; 6.5 `DESKTOP.INF`, asociaciones por
+extensión y apertura de un `.TXT`; 6.6 copiar/borrar/crear en `WIN1_`.
 
 **Fase 7 — Aplicaciones y discos (M).** Envoltorios de `qm_rt.s` y
 `mkgame.py`, apps de `gemsrc/qmgem`, `RCS`, discos nuevos con

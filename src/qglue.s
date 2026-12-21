@@ -29,6 +29,7 @@ qsys_tab:
         dc.l    sys_trap2
         dc.l    0
         dc.l    0
+        dc.l    qos_unit                ; +16: d0.b = drive letter -> a0 = its unit (4 characters) or 0
 
 sys_trap2:
         cmp.w   #$73,d0

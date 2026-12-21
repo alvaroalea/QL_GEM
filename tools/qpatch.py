@@ -57,6 +57,13 @@ class Patcher:
         self.t = self.t[:i] + new + self.t[j:]
 
 
+    def region(self, label, fn):
+        """applies fn(text) to the function that starts at `label:` (up to the next function header)"""
+        i = self.t.index('\n' + label + ':\n') + 1
+        j = self.t.find('\n;----------', i)
+        self.t = self.t[:i] + fn(self.t[i:j]) + self.t[j:]
+
+
 QTAB = '''
 ; ---- system table of the QDOS port (basepage +$30); see tools/qpatch.py
 _qtab:  dc.l    0
@@ -66,6 +73,10 @@ _lock:  dc.w    0                           ; != 0: critical section (the pump w
 
 def gem(text):
     p = Patcher(text)
+    # the DTA of the AES (shel_find, file selector) has room for a 37 character name
+    p.sub('B_3FB4           equ     __bss+$3fb4\nB_3FC9           equ     __bss+$3fc9\nB_3FD1           equ     __bss+$3fd1\nB_3FD2           equ     __bss+$3fd2\n',
+          '_qxbss           equ     __bss+%d\nB_3FB4           equ     _qxbss\nB_3FC9           equ     _qxbss+$15\n'
+          'B_3FD1           equ     _qxbss+$1d\nB_3FD2           equ     _qxbss+$1e\n' % GEM_BSS)
     # --- startup: system table first (the first call is a GEMDOS one)
     p.sub('''        movea.l 4(a5),a5
         move.l  a5,d0
@@ -286,8 +297,228 @@ L_2126:
     return p.t
 
 
+# ---- the Desktop with names of up to 36 characters (phase 6 of GENonQDOS.md)
+# extra bss after the original one: a DTA with room for a 37 byte name (the offsets
+# of the GEMDOS DTA are kept), the DTAs of d_doop, and the file nodes
+DT_BSS = 39842                       # the bss of the original DESKTOP.APP (desktop.sym)
+DTA_SZ = 0x48
+FN_SZ = 0x4c                         # FNODE: the original 0x24 bytes, then name[38] at +0x24
+FN_NAME = 0x24
+FN_N = 256
+XB_DTA, XB_DTAA = 0, DTA_SZ
+XB_FN = XB_DTAA + 8 * DTA_SZ
+XB_ROW = XB_FN + FN_N * FN_SZ
+XB_END = XB_ROW + 96
+GEM_BSS = 19098                      # the bss of the original GEM.PRG
+BSS_EXTRA = {'desktop': XB_END, 'gem': DTA_SZ}
+
+
+def names_desktop(p):
+    p.sub('B_48F2           equ     __bss+$48f2\nB_4906           equ     __bss+$4906\nB_4910           equ     __bss+$4910\n',
+          '_qxbss           equ     __bss+%d\nB_48F2           equ     _qxbss+%d\nB_4906           equ     _qxbss+%d+$14\n'
+          'B_4910           equ     _qxbss+%d+$1e\n_qdtaa           equ     _qxbss+%d\n_qfn             equ     _qxbss+%d\n_qrow            equ     _qxbss+%d\n'
+          % (DT_BSS, XB_DTA, XB_DTA, XB_DTA, XB_DTAA, XB_FN, XB_ROW))
+
+    def doop(t):
+        t = t.replace('muls.w  #$2c,d0\n        add.l   #_G,d0', 'muls.w  #$%x,d0\n        add.l   #_qdtaa-$544a,d0' % DTA_SZ)
+        return t
+    p.region('_d_doop', doop)
+
+    def fninit(t):
+        t = t.replace('muls.w  #$24,d0', 'muls.w  #$%x,d0' % FN_SZ).replace('muls.w  #$24,d1', 'muls.w  #$%x,d1' % FN_SZ)
+        return t.replace('#_G,', '#_qfn,').replace('move.w  #$18e,-2(a6)', 'move.w  #%d,-2(a6)' % (FN_N - 2))
+    p.region('_fn_init', fninit)
+    p.sub('L_9E5A:\n        bra.s   L_9EC8\n', 'L_9E5A:\n        bra.w   L_9EC8\n')
+    p.sub('        cmpi.b  #$2e,B_4910.l\n        beq.s   L_9EBE\n        move.l  -$a(a6),(a7)\n        addq.l  #4,(a7)\n        move.l  #B_4906',
+          '        cmpi.b  #$2e,B_4910.l\n        beq.w   L_9EBE\n        move.l  -$a(a6),(a7)\n        addq.l  #4,(a7)\n        move.l  #B_4906')
+    # a directory entry: the long name goes to the end of the node, the old field is cut to 13 characters
+    p.sub('''        move.w  #$17,-(a7)
+        jsr     _movs.l
+        addq.l  #6,a7
+        movea.l -$a(a6),a0
+        movea.l 8(a6),a1                    ; thepath
+''', '''        move.w  #$17,-(a7)
+        jsr     _movs.l
+        addq.l  #6,a7
+        movea.l -$a(a6),a0
+        clr.b   $1b(a0)
+        lea     $%x(a0),a0
+        lea     B_4910.l,a1
+Lq_fn1: move.b  (a1)+,(a0)+
+        bne.s   Lq_fn1
+        movea.l -$a(a6),a0
+        movea.l 8(a6),a1                    ; thepath
+''' % FN_NAME)
+
+
+    # the extension is what follows the LAST "_" (scasb is only used by the sort by type)
+    p.region('_scasb', lambda t: '''_scasb:
+        link    a6,#0
+        movem.l d6-d7/a5,-(a7)
+        movea.l 8(a6),a5
+        suba.l  a0,a0                       ; the last "_"
+Lq_sc1: tst.b   (a5)
+        beq.s   Lq_sc3
+        cmpi.b  #$5f,(a5)
+        bne.s   Lq_sc2
+        movea.l a5,a0
+Lq_sc2: addq.l  #1,a5
+        bra.s   Lq_sc1
+Lq_sc3: move.l  a0,d0
+        bne.s   Lq_sc4
+        move.l  a5,d0
+Lq_sc4: tst.l   (a7)+
+        movem.l (a7)+,d7/a5
+        unlk    a6
+        rts
+''')
+    # names in the fields of the dialogs are plain: no 8+3 layout
+    p.region('_fmt_str', lambda t: '''_fmt_str:
+        link    a6,#0
+        movea.l 8(a6),a0
+        movea.l $c(a6),a1
+Lq_f1:  move.b  (a0)+,(a1)+
+        bne.s   Lq_f1
+        unlk    a6
+        rts
+''')
+    p.region('_unfmt_str', lambda t: '''_unfmt_str:
+        link    a6,#0
+        movea.l 8(a6),a0
+        movea.l $c(a6),a1
+Lq_u1:  move.b  (a0)+,d0
+        cmpi.b  #$20,d0                     ; (trailing blanks of a field)
+        bne.s   Lq_u2
+        tst.b   (a0)
+        beq.s   Lq_u3
+Lq_u2:  move.b  d0,(a1)+
+        tst.b   d0
+        bne.s   Lq_u1
+        bra.s   Lq_u4
+Lq_u3:  clr.b   (a1)+
+Lq_u4:  unlk    a6
+        rts
+''')
+
+    def sfcb(t):                                   # the row of the text view of a window
+        for old, new in (('        lea     -$e(a6),a0\n        move.l  a0,-$20(a6)\n',
+                          '        movea.l 8(a6),a0\n        lea     $1f(a0),a0\n        move.l  a0,-$20(a6)\n'),
+                         ('cmpi.b  #$2e,(a0)', 'cmpi.b  #$ff,(a0) '),
+                         ('cmp.l   #$c,d0', 'cmp.l   #$27,d0'),
+                         ('cmp.l   #$10,d0', 'cmp.l   #$27,d0')):
+            if t.count(old) != 1:
+                raise SystemExit('patch: ob_sfcb %r x%d' % (old, t.count(old)))
+            t = t.replace(old, new)
+        return t
+    p.region('_ob_sfcb', sfcb)
+    p.region('_dr_fnode', lambda t: t.replace('#B_6466', '#_qrow'))
+    p.sub('muls.w  #$2d,d0', 'muls.w  #$44,d0', 2)
+    p.region('_wildcmp', lambda t: '_wildcmp:\n        link    a6,#0\n        movem.l d3-d4/a2-a5,-(a7)\n        movea.l 8(a6),a5                    ; the list of patterns "*_PRG,*_APP"\nLq_w0:  cmpi.b  #$2a,(a5)                   ; "*.*" and "*_*" match everything\n        bne.s   Lq_w1\n        move.b  1(a5),d0\n        cmpi.b  #$2e,d0\n        beq.s   Lq_w01\n        cmpi.b  #$5f,d0\n        bne.s   Lq_w1\nLq_w01: cmpi.b  #$2a,2(a5)\n        bne.s   Lq_w1\n        move.b  3(a5),d0\n        beq.w   Lq_yes\n        cmpi.b  #$2c,d0\n        beq.w   Lq_yes\nLq_w1:  movea.l a5,a0                       ; a0 = pattern, a1 = name\n        movea.l $c(a6),a1\n        suba.l  a2,a2                       ; the pattern after the last "*"\n        suba.l  a3,a3                       ; where that "*" resumes in the name\nLq_lp:  move.b  (a0),d0\n        beq.s   Lq_pe\n        cmpi.b  #$2c,d0\n        beq.s   Lq_pe\n        cmpi.b  #$2a,d0\n        bne.s   Lq_ns\n        addq.l  #1,a0\n        movea.l a0,a2\n        movea.l a1,a3\n        bra.s   Lq_lp\nLq_ns:  tst.b   (a1)\n        beq.s   Lq_bk\n        cmpi.b  #$3f,d0\n        beq.s   Lq_ad\n        cmpi.b  #$2e,d0                     ; the "." of a pattern is the "_" of the names\n        bne.s   Lq_c1\n        moveq   #$5f,d0\nLq_c1:  move.b  (a1),d1\n        cmpi.b  #$61,d0                     ; (no case)\n        blo.s   Lq_c2\n        cmpi.b  #$7a,d0\n        bhi.s   Lq_c2\n        subi.b  #$20,d0\nLq_c2:  cmpi.b  #$61,d1\n        blo.s   Lq_c3\n        cmpi.b  #$7a,d1\n        bhi.s   Lq_c3\n        subi.b  #$20,d1\nLq_c3:  cmp.b   d0,d1\n        bne.s   Lq_bk\nLq_ad:  addq.l  #1,a0\n        addq.l  #1,a1\n        bra.s   Lq_lp\nLq_pe:  tst.b   (a1)                        ; pattern over: the name has to be over too\n        beq.s   Lq_yes\nLq_bk:  move.l  a2,d0                       ; try again with the "*" eating one more\n        beq.s   Lq_nx\n        tst.b   (a3)\n        beq.s   Lq_nx\n        addq.l  #1,a3\n        movea.l a3,a1\n        movea.l a2,a0\n        bra.s   Lq_lp\nLq_nx:  move.b  (a5)+,d0                    ; next pattern of the list\n        beq.s   Lq_no\n        cmpi.b  #$2c,d0\n        bne.s   Lq_nx\n        bra.w   Lq_w0\nLq_no:  clr.w   d0\n        bra.s   Lq_wx\nLq_yes: moveq   #1,d0\nLq_wx:  movem.l (a7)+,d3-d4/a2-a5\n        unlk    a6\n        rts\n')
+    # a filespec: the extension is after the last "_" of the last component
+    def parse(t):
+        old = '''L_9888:
+        movea.l 8(a6),a0                    ; pspec
+        cmpi.b  #$5c,(a0)
+        bne.s   L_9898
+        move.l  8(a6),-$c(a6)               ; pspec
+L_9898:
+        movea.l 8(a6),a0                    ; pspec
+        cmpi.b  #$2e,(a0)'''
+        new = '''L_9888:
+        movea.l 8(a6),a0                    ; pspec
+        cmpi.b  #$5c,(a0)
+        bne.s   L_9898
+        move.l  8(a6),-$c(a6)               ; pspec
+        clr.l   -$10(a6)                    ; (a "_" before the last "\\" is not an extension)
+L_9898:
+        movea.l 8(a6),a0                    ; pspec
+        cmpi.b  #$5f,(a0)'''
+        if t.count(old) != 1:
+            raise SystemExit('patch: fpd_parse')
+        return t.replace(old, new)
+    p.region('_fpd_parse', parse)
+    p.region('_fpd_bldspec', lambda t: t.replace('move.b  #$2e,(a0)', 'move.b  #$5f,(a0)'))
+    p.sub('''        movea.l $16(a6),a0                  ; pname
+        cmpi.b  #$2e,(a0)
+        bne.s   L_1E42
+''', '''        movea.l $16(a6),a0                  ; pname
+        tst.b   (a0)
+        beq.s   Lq_ao1
+        cmpi.b  #$2e,(a0)
+        bne.s   L_1E42
+Lq_ao1:
+''')
+    # the title of a window: "FLP1_DIR_" instead of "A:\DIR\" (the unit of the letter comes from QOS)
+    p.region('_win_sname', lambda t: '''_win_sname:
+        link    a6,#-12
+        movea.l 8(a6),a0                    ; pw
+        move.l  $18(a0),d0
+        addq.l  #8,d0
+        move.l  d0,-4(a6)
+        move.l  8(a6),d0                    ; pw
+        add.l   #$1c,d0
+        move.l  d0,-8(a6)
+        movea.l -8(a6),a0
+        move.b  #$20,(a0)
+        addq.l  #1,-8(a6)
+        movea.l -4(a6),a0
+        cmpi.b  #$3a,1(a0)                  ; "X:"
+        bne.s   Lq_t1
+        move.b  (a0),d0
+        movea.l _qtab.l,a1
+        movea.l 16(a1),a1                   ; qos_unit: a0 = the unit of the letter d0, or 0
+        jsr     (a1)
+        move.l  a0,d0
+        beq.s   Lq_t1
+        movea.l -8(a6),a1
+        move.b  (a0)+,(a1)+
+        move.b  (a0)+,(a1)+
+        move.b  (a0)+,(a1)+
+        move.b  (a0)+,(a1)+
+        move.b  #$5f,(a1)+
+        move.l  a1,-8(a6)
+        addq.l  #2,-4(a6)
+        movea.l -4(a6),a0
+        cmpi.b  #$5c,(a0)
+        bne.s   Lq_t1
+        addq.l  #1,-4(a6)
+Lq_t1:  movea.l -4(a6),a0
+        move.b  (a0),d0
+        beq.s   Lq_t3
+        cmpi.b  #$2a,d0
+        beq.s   Lq_t3
+        cmpi.b  #$5c,d0
+        bne.s   Lq_t2
+        moveq   #$5f,d0
+Lq_t2:  movea.l -8(a6),a1
+        move.b  d0,(a1)
+        addq.l  #1,-4(a6)
+        addq.l  #1,-8(a6)
+        bra.s   Lq_t1
+Lq_t3:  movea.l -8(a6),a0
+        move.b  #$20,(a0)
+        addq.l  #1,-8(a6)
+        movea.l -8(a6),a0
+        clr.b   (a0)
+        unlk    a6
+        rts
+''')
+    # every place that takes the address of f_name (+$e) of a file node: the long name
+    for fn, old, n in (('_i_find', 'add.l   #$e,d0', 1), ('_do_filemenu', 'addi.l  #$e,(a7)', 1), ('_do_optnmenu', 'addi.l  #$e,(a7)', 1),
+                       ('_do_open', 'addi.l  #$e,(a7)', 2), ('_fun_wdst', 'addi.l  #$e,(a7)', 1),
+                       ('_dir_op', 'addi.l  #$e,(a7)', 5), ('_inf_file', 'addi.l  #$e,(a7)', 2),
+                       ('_inf_folder', 'addi.l  #$e,(a7)', 2), ('_win_icalc', 'addi.l  #$e,(a7)', 2),
+                       ('_win_bldview', 'add.l   #$e,d0', 1), ('_pn_fcomp', 'add.l   #$e,d0', 2)):
+        def one(t, old=old, n=n, fn=fn):
+            if t.count(old) != n:
+                raise SystemExit('patch: %s has %d x %r, expected %d' % (fn, t.count(old), old, n))
+            return t.replace(old, old.replace('$e', '$%x' % FN_NAME))
+        p.region(fn, one)
+
+
 def desktop(text):
     p = Patcher(text)
+    names_desktop(p)
     p.sub('''        movea.l 4(a5),a5
         move.l  $c(a5),d0''', '''        movea.l 4(a5),a5
         move.l  $30(a5),_qtab.l
@@ -315,7 +546,14 @@ def main():
     for name, fn in (('gem', gem), ('desktop', desktop)):
         t = open(os.path.join(DRI, name + '.s'), encoding='latin1').read()
         open(os.path.join(out, name + '_q.s'), 'w', encoding='latin1').write(fn(t))
-        shutil.copy(os.path.join(DRI, name + '.sym'), os.path.join(out, name + '_q.sym'))
+        sym = open(os.path.join(DRI, name + '.sym')).read()
+        if name in BSS_EXTRA:        # the extra bss: the header of the symbol file has its size
+            lines = sym.split('\n')
+            for k, l in enumerate(lines):
+                if l.startswith('hdr\t'):
+                    f = l.split('\t'); f[4] = str(int(f[4]) + BSS_EXTRA[name]); lines[k] = '\t'.join(f)
+            sym = '\n'.join(lines)
+        open(os.path.join(out, name + '_q.sym'), 'w').write(sym)
 
 
 if __name__ == '__main__':
