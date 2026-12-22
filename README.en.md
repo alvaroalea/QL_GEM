@@ -25,28 +25,34 @@ With the disk in `FLP1_`, `boot` runs `EXEC_W flp1_qgem5`, the Desktop
 appears and, on exit, SuperBASIC comes back. With the `.win` (as `WIN1_`) start
 with `LRUN win1_boot`.
 
-**The boot path** (where `qgem5`, `GEM_PRG`, the `.RSC`, the fonts, `GEM_MOUSE`,
-`GEM_KEY`... are) is drive **A:** and it is defined in one place: `boot`
-(`D$="A=WIN2_GEM,..."` and `EXEC_W win2_gem_qgem5`). `tools/qdisk.py --boot
-win2_gem_ --win 8 --name gemql_gem` makes a disk for another path (`flp1_`,
-`win1_`, `win2_gem_`...; up to 15 characters after `D$="A=`, e.g. a
-subdirectory): it rewrites `boot`, the drive icons of the Desktop and the names
-inside the image. An application that fails (divide by zero, address error,
-illegal instruction) is caught by `MT.TRAPV`: it is removed from the AES and the
-Desktop goes on. To build you need python3, vasm
-(`vasmm68k_mot`), a QL ROM (`QLROM`, Minerva 1.98 by default; only its
-character font is extracted) and, for the C programs, `qcc` (xtc68).
+**System drive P:** GEM (`qgem5`, `GEM_PRG`, the `.RSC`, fonts, `GEM_DRV`, `GEM_MOUSE`,
+`GEM_KEY`...) is always read from drive **P:**, which points to where it was booted. That is all
+the SuperBASIC variable of `boot` says: `D$="WIN2_GEM"` + `EXEC_W win2_gem_qgem5` (`FLP1`,
+`WIN1`, `WIN2_GEM`...: a QDOS prefix of up to 15 characters). The other drives come from the
+text file **`P:\GEM_DRV`** (`A=FLP1 B=FLP2 C=WIN1 M=RAM1 E=WIN2_GAMES ...`, letters A-O; no
+detection: only the drives written there exist; without the file A=FLP1, B=FLP2, C=WIN1,
+M=RAM1). The Desktop draws each drive from its `#M` line of `DESKTOP_INF` (up to 4x4 icons,
+tested with 15); P: has no icon. So the same `DESKTOP_INF` works booting from floppy or hard
+disk. `tools/qdisk.py --boot win2_gem_ --win 8 --name X [--drives A=FLP1,B=FLP2,C=WIN1,...]`
+makes the disk for another path (`boot`, `GEM_DRV`, `DESKTOP_INF` and names inside the image).
+An application that fails (divide by zero, address error, illegal instruction) is caught by
+`MT.TRAPV`: it is removed from the AES and the Desktop goes on.
 
 - **Memory:** 640K minimum; tested with 640K, 768K and 4M.
 - **Drives:** inside GEM paths are `A:\DIR\NAME.EXT`; QOS translates them to
-  QDOS (`FLP1_DIR_NAME_EXT`). Default A=FLP1, B=FLP2, C=RAM1, D=WIN1; the
-  SuperBASIC variable `D$` changes them (`D$="A=FLP1,G=RAM1"`); each drive is a QDOS
-  prefix of up to 15 characters (`WIN2_GEM` = the `gem` subdirectory of `WIN2_`). Names up to
-  36 characters; the extension is what follows the last `_`.
-- **Mouse:** it cannot be detected. The file **`GEM_MOUSE`** of drive A: (`flp1_GEM_MOUSE`, `win1_GEM_MOUSE`...) says which
-  one: `QIMSI`, `QIMI` or `KEYS`. With no file (or `KEYS`) the keyboard is
-  used: Ctrl+cursors move the pointer (8 pixels, 2 with Shift), Ctrl+Return
-  clicks and Ctrl+D double clicks.
+  QDOS (`FLP1_DIR_NAME_EXT`). Each letter is a QDOS prefix of up to 15 characters
+  (`WIN2_GEM` = the `gem` subdirectory of `WIN2_`). Names up to 36 characters; the
+  extension is what follows the last `_`.
+- **Mouse:** it cannot be detected. The file **`P:\GEM_MOUSE`** says which
+  one: `QIMSI`, `QIMI`, `THOR`, `ICE` or `KEYS`. With no file (or `KEYS`) the keyboard is used, and the
+  images ship `QIMSI`. With the keyboard: Ctrl+cursors move the pointer (8 pixels, 2 with
+  Shift), **F1** clicks, **F2** double clicks, **F3** holds the button (F3 again lets it go:
+  drag). The BASIC program
+  **`config`** (`LRUN flp1_config`, or `win1_config`) shows the menu (1 QIMSI, 2 QIMI,
+  3 KEYS, 4 THOR, 5 ICE, X exit without changes) and rewrites `GEM_MOUSE`.
+  `THOR` is the CST Thor mouse (PIA at `$FE040`, external interrupt; RAMTOP < 1016 K). `ICE` is the
+  Eidersoft mICE (bus at `$FFFE`, no interrupts: sampled in bursts, and GEM's idle loop does not
+  sleep; with the mICE ROM, leave the ICE desktop with QUIT first).
 - **Keyboard:** the `GEM_KEY` table (`GEM_KEY_EN`/`GEM_KEY_ES`) can be edited.
 - **Programs:** the Desktop starts GEMDOS-format `.APP`/`.PRG` files (`$601A`)
   with `Pexec`; `HELLO`, `DOODLE`, `RCS`, `FONDO`, `NOTEPAD`, `MINES`,

@@ -48,7 +48,7 @@ def run(rom):
     img = open(os.path.join(Q, 'qimage.bin'), 'rb').read()
     lst = open(os.path.join(Q, 'qsys5.s.lst')).read()
     syms = {m.group(1): int(m.group(2), 16) for m in re.finditer(r'^(\w+)\s+[EA]:([0-9A-F]{8})', lst, re.M)}
-    sig = img[img.find(b'A:\\GEM.PRG') - 2:][:16]
+    sig = img[img.find(b'P:\\GEM.PRG') - 2:][:16]
     q = qrun.Q(ini)
     try:
         time.sleep(14)

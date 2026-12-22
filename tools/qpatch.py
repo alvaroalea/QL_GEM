@@ -71,12 +71,44 @@ _lock:  dc.w    0                           ; != 0: critical section (the pump w
 '''
 
 
+WILDCMP_Q = '_wildcmp:\n        link    a6,#0\n        movem.l d3-d4/a2-a5,-(a7)\n        movea.l 8(a6),a5                    ; the list of patterns "*_PRG,*_APP"\nLq_w0:  cmpi.b  #$2a,(a5)                   ; "*.*" and "*_*" match everything\n        bne.s   Lq_w1\n        move.b  1(a5),d0\n        cmpi.b  #$2e,d0\n        beq.s   Lq_w01\n        cmpi.b  #$5f,d0\n        bne.s   Lq_w1\nLq_w01: cmpi.b  #$2a,2(a5)\n        bne.s   Lq_w1\n        move.b  3(a5),d0\n        beq.w   Lq_yes\n        cmpi.b  #$2c,d0\n        beq.w   Lq_yes\nLq_w1:  movea.l a5,a0                       ; a0 = pattern, a1 = name\n        movea.l $c(a6),a1\n        suba.l  a2,a2                       ; the pattern after the last "*"\n        suba.l  a3,a3                       ; where that "*" resumes in the name\nLq_lp:  move.b  (a0),d0\n        beq.s   Lq_pe\n        cmpi.b  #$2c,d0\n        beq.s   Lq_pe\n        cmpi.b  #$2a,d0\n        bne.s   Lq_ns\n        addq.l  #1,a0\n        movea.l a0,a2\n        movea.l a1,a3\n        bra.s   Lq_lp\nLq_ns:  tst.b   (a1)\n        beq.s   Lq_bk\n        cmpi.b  #$3f,d0\n        beq.s   Lq_ad\n        cmpi.b  #$2e,d0                     ; the "." of a pattern is the "_" of the names\n        bne.s   Lq_c1\n        moveq   #$5f,d0\nLq_c1:  move.b  (a1),d1\n        cmpi.b  #$61,d0                     ; (no case)\n        blo.s   Lq_c2\n        cmpi.b  #$7a,d0\n        bhi.s   Lq_c2\n        subi.b  #$20,d0\nLq_c2:  cmpi.b  #$61,d1\n        blo.s   Lq_c3\n        cmpi.b  #$7a,d1\n        bhi.s   Lq_c3\n        subi.b  #$20,d1\nLq_c3:  cmp.b   d0,d1\n        bne.s   Lq_bk\nLq_ad:  addq.l  #1,a0\n        addq.l  #1,a1\n        bra.s   Lq_lp\nLq_pe:  tst.b   (a1)                        ; pattern over: the name has to be over too\n        beq.s   Lq_yes\nLq_bk:  move.l  a2,d0                       ; try again with the "*" eating one more\n        beq.s   Lq_nx\n        tst.b   (a3)\n        beq.s   Lq_nx\n        addq.l  #1,a3\n        movea.l a3,a1\n        movea.l a2,a0\n        bra.s   Lq_lp\nLq_nx:  move.b  (a5)+,d0                    ; next pattern of the list\n        beq.s   Lq_no\n        cmpi.b  #$2c,d0\n        bne.s   Lq_nx\n        bra.w   Lq_w0\nLq_no:  clr.w   d0\n        bra.s   Lq_wx\nLq_yes: moveq   #1,d0\nLq_wx:  movem.l (a7)+,d3-d4/a2-a5\n        unlk    a6\n        rts\n'
+
+
 def gem(text):
     p = Patcher(text)
     # the DTA of the AES (shel_find, file selector) has room for a 37 character name
     p.sub('B_3FB4           equ     __bss+$3fb4\nB_3FC9           equ     __bss+$3fc9\nB_3FD1           equ     __bss+$3fd1\nB_3FD2           equ     __bss+$3fd2\n',
           '_qxbss           equ     __bss+%d\nB_3FB4           equ     _qxbss\nB_3FC9           equ     _qxbss+$15\n'
           'B_3FD1           equ     _qxbss+$1d\nB_3FD2           equ     _qxbss+$1e\n' % GEM_BSS)
+    # the file selector of the AES (fs_active) filters with wildcmp: the "." of a pattern ("*.TXT") is the "_" of the names
+    p.region('_wildcmp', lambda t: WILDCMP_Q)
+    # the name of a process (p_nameit): the original copies up to the "." of "NOTEPAD.APP" with strscn, without a
+    # limit: a QDOS name ("NOTEPAD_APP", up to 36 characters, no ".") overflowed the 8 bytes of p_name over
+    # p_cda and the next fields of the PD, and the process no longer got events (hang of NOTEPAD when it asks
+    # for a file). Here: 8 characters at most, up to ".", "_" or the end.
+    p.sub('''        move.w  #$2e,(a7)
+        move.l  8(a6),-(a7)                 ; p
+        addi.l  #$c,(a7)
+        move.l  $c(a6),-(a7)                ; pname
+        jsr     _strscn.l
+        addq.l  #8,a7
+        unlk    a6
+        rts
+''', '''        movea.l $c(a6),a0                   ; pname
+        movea.l 8(a6),a1
+        lea     $c(a1),a1                   ; p_name[8]
+        moveq   #7,d1
+Lq_pn1: move.b  (a0)+,d0
+        beq.s   Lq_pn9
+        cmpi.b  #$2e,d0
+        beq.s   Lq_pn9
+        cmpi.b  #$5f,d0
+        beq.s   Lq_pn9
+        move.b  d0,(a1)+
+        dbra    d1,Lq_pn1
+Lq_pn9: unlk    a6
+        rts
+''')
     # --- startup: system table first (the first call is a GEMDOS one)
     p.sub('''        movea.l 4(a5),a5
         move.l  a5,d0
@@ -413,7 +445,7 @@ Lq_u4:  unlk    a6
     p.region('_ob_sfcb', sfcb)
     p.region('_dr_fnode', lambda t: t.replace('#B_6466', '#_qrow'))
     p.sub('muls.w  #$2d,d0', 'muls.w  #$44,d0', 2)
-    p.region('_wildcmp', lambda t: '_wildcmp:\n        link    a6,#0\n        movem.l d3-d4/a2-a5,-(a7)\n        movea.l 8(a6),a5                    ; the list of patterns "*_PRG,*_APP"\nLq_w0:  cmpi.b  #$2a,(a5)                   ; "*.*" and "*_*" match everything\n        bne.s   Lq_w1\n        move.b  1(a5),d0\n        cmpi.b  #$2e,d0\n        beq.s   Lq_w01\n        cmpi.b  #$5f,d0\n        bne.s   Lq_w1\nLq_w01: cmpi.b  #$2a,2(a5)\n        bne.s   Lq_w1\n        move.b  3(a5),d0\n        beq.w   Lq_yes\n        cmpi.b  #$2c,d0\n        beq.w   Lq_yes\nLq_w1:  movea.l a5,a0                       ; a0 = pattern, a1 = name\n        movea.l $c(a6),a1\n        suba.l  a2,a2                       ; the pattern after the last "*"\n        suba.l  a3,a3                       ; where that "*" resumes in the name\nLq_lp:  move.b  (a0),d0\n        beq.s   Lq_pe\n        cmpi.b  #$2c,d0\n        beq.s   Lq_pe\n        cmpi.b  #$2a,d0\n        bne.s   Lq_ns\n        addq.l  #1,a0\n        movea.l a0,a2\n        movea.l a1,a3\n        bra.s   Lq_lp\nLq_ns:  tst.b   (a1)\n        beq.s   Lq_bk\n        cmpi.b  #$3f,d0\n        beq.s   Lq_ad\n        cmpi.b  #$2e,d0                     ; the "." of a pattern is the "_" of the names\n        bne.s   Lq_c1\n        moveq   #$5f,d0\nLq_c1:  move.b  (a1),d1\n        cmpi.b  #$61,d0                     ; (no case)\n        blo.s   Lq_c2\n        cmpi.b  #$7a,d0\n        bhi.s   Lq_c2\n        subi.b  #$20,d0\nLq_c2:  cmpi.b  #$61,d1\n        blo.s   Lq_c3\n        cmpi.b  #$7a,d1\n        bhi.s   Lq_c3\n        subi.b  #$20,d1\nLq_c3:  cmp.b   d0,d1\n        bne.s   Lq_bk\nLq_ad:  addq.l  #1,a0\n        addq.l  #1,a1\n        bra.s   Lq_lp\nLq_pe:  tst.b   (a1)                        ; pattern over: the name has to be over too\n        beq.s   Lq_yes\nLq_bk:  move.l  a2,d0                       ; try again with the "*" eating one more\n        beq.s   Lq_nx\n        tst.b   (a3)\n        beq.s   Lq_nx\n        addq.l  #1,a3\n        movea.l a3,a1\n        movea.l a2,a0\n        bra.s   Lq_lp\nLq_nx:  move.b  (a5)+,d0                    ; next pattern of the list\n        beq.s   Lq_no\n        cmpi.b  #$2c,d0\n        bne.s   Lq_nx\n        bra.w   Lq_w0\nLq_no:  clr.w   d0\n        bra.s   Lq_wx\nLq_yes: moveq   #1,d0\nLq_wx:  movem.l (a7)+,d3-d4/a2-a5\n        unlk    a6\n        rts\n')
+    p.region('_wildcmp', lambda t: WILDCMP_Q)
     # a filespec: the extension is after the last "_" of the last component
     def parse(t):
         old = '''L_9888:
@@ -576,6 +608,68 @@ def example(name, text):
     if name == 'rcs':       # the extension of a name is what follows the last "_" (GENonQDOS.md, phase 6)
         p.region('_r_to_xf', lambda t: t.replace('#$2e', '#$5f'))
         p.region('_rsc_tit', lambda t: t.replace('#$2e', '#$5f'))
+        # Dgetpath returns "\DIR" (root: "\"), the GEMDOS way; this RCS (DOS version) writes it after "A:\"
+        # and wants "DIR" (root: ""): the AES strips the "\" in dos_gdir; here the same, or the selector
+        # shows "A:\\\*.RSC" and finds nothing
+        p.region('_dos_gdi', lambda t: t.replace('        addq.l  #6,a7\n        unlk    a6\n',
+            '        addq.l  #6,a7\n        movea.l $a(a6),a0\n        cmpi.b  #$5c,(a0)\n        bne.s   QG_DGN\n'
+            '        movea.l a0,a1\n        addq.l  #1,a1\nQG_DGC:\n        move.b  (a1)+,(a0)+\n        bne.s   QG_DGC\n'
+            'QG_DGN:\n        unlk    a6\n', 1))
+        assert 'QG_DGN' in p.t
+    if name == 'rcs':
+        # double click on a *_RSC in the Desktop: the Desktop runs RCS with the name in the command tail
+        # (basepage +$80: length, " NAME"). The original RCS ignores it (main has no arguments) and opens empty:
+        # here main calls q_cmdopen, which does what File > Open does once the name is chosen
+        p.region('__start', lambda t: t.replace('        move.l  $30(a5),_qtab.l\n',
+                                                '        move.l  $30(a5),_qtab.l\n        move.l  a5,_qbp.l\n', 1))
+        p.sub('_qtab:  dc.l    0\n', '_qtab:  dc.l    0\n_qbp:   dc.l    0\n')
+        p.sub('        move.l  #_rcs_rms,_ad_rmsg.l\nL_2AE0:\n',
+              '        move.l  #_rcs_rms,_ad_rmsg.l\n        bsr.w   _q_cmdopen\nL_2AE0:\n')
+        p.sub(';------------------------------------------------------------------------------\n; _get_fil  (',
+'''_q_cmdopen:
+        link    a6,#-4
+        movea.l _qbp.l,a0
+        lea     $80(a0),a0
+        moveq   #0,d1
+        move.b  (a0)+,d1                    ; length of the tail
+        beq.s   Lq_co9
+        cmp.w   #60,d1
+        bhi.s   Lq_co9
+        subq.w  #1,d1
+        lea     _rcs_rfi.l,a1
+        moveq   #0,d2                       ; characters of the name
+Lq_co1: move.b  (a0)+,d0
+        cmpi.b  #$20,d0
+        bhi.s   Lq_co2
+        tst.w   d2
+        beq.s   Lq_co3                      ; leading blank
+        bra.s   Lq_co4                      ; blank after the name: end
+Lq_co2: move.b  d0,(a1)+
+        addq.w  #1,d2
+Lq_co3: dbra    d1,Lq_co1
+Lq_co4: tst.w   d2
+        beq.s   Lq_co9
+        clr.b   (a1)
+        move.l  #L_F850,(a7)                ; the .DEF name from the .RSC one
+        move.l  #_rcs_dfi,-(a7)
+        bsr.w   _r_to_xf
+        addq.l  #4,a7
+        move.w  #1,(a7)                     ; open_fi(1): the name is already there
+        jsr     _open_fi.l
+        tst.w   d0
+        beq.s   Lq_co9
+        jsr     _read_fi.l
+        tst.w   d0
+        beq.s   Lq_co8
+        move.w  #1,(a7)
+        jsr     _new_sta.l
+        bsr.w   _rsc_tit
+Lq_co8: jsr     _redo_tr.l
+Lq_co9: unlk    a6
+        rts
+
+;------------------------------------------------------------------------------
+; _get_fil  (''')
     return p.t
 
 

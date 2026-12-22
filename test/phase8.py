@@ -7,7 +7,7 @@ no extension), the disk of build/q/gemql/ as flp1.
   pexec   PEXEC8.PRG as GEM.PRG: 100 Pexec(0) of HELLO5.PRG; all end with 7 and Malloc(-1) is the same after
   keys    NOTEPAD as the shell and 300 keys typed at full speed: the queue drops keys but nothing hangs,
           and the text is on the screen
-  nomouse GEM_MOUSE says KEYS (the mouse cannot be detected; it is named in flp1_GEM_MOUSE): Ctrl+cursors move the pointer, Ctrl+D double clicks (opens FLP1)
+  nomouse GEM_MOUSE says KEYS (the mouse cannot be detected; it is named in flp1_GEM_MOUSE): Ctrl+cursors move the pointer, F2 double clicks (opens FLP1)
 usage: test/phase8.py [js|min] [matrix|cycles|pexec|keys|nomouse]     needs `make ql` first
 """
 import os, shutil, sys, tempfile, time, zlib
@@ -133,14 +133,14 @@ def nomouse(rom):
         key('Left', ['ctrl'], 40); key('Up', ['ctrl'], 12)        # (256,128) -> x clamped to 0, y = 32 (not the menu bar)
         key('Right', ['ctrl'], 4)                                 # x = 32: on the FLP1 icon
         s1 = zlib.crc32(q.mem(0x20000, 0x8000))
-        key('d', ['ctrl']); time.sleep(8)
+        key('F2', []); time.sleep(8)
         s2 = zlib.crc32(q.mem(0x20000, 0x8000))
         shot = os.path.join(d, 'shot.png'); q.shot(shot)
         alive = not os.path.exists(os.path.join(host, 'done'))
     finally:
         q.close()
     check('%s no mouse: Ctrl+cursors move the pointer' % rom, s1 != s0, '')
-    check('%s no mouse: Ctrl+D (double click) opens the FLP1 window' % rom, s2 != s1 and alive, shot)
+    check('%s no mouse: F2 (double click) opens the FLP1 window' % rom, s2 != s1 and alive, shot)
 
 
 if __name__ == '__main__':

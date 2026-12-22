@@ -364,7 +364,26 @@ v_string:
         bne     .s
         cmp.w   #2,W_INMODE+6(a6)
         bne     .x
-.s      and.w   d5,d0
+.s      tst.b   d0                      ; a cursor key (no character, scan code in the high byte): the AES
+        bne.s   .mk                     ; (gsx_char, 8 bit mode) wants the old control codes: left ^S, right ^D,
+        tst.w   d5                      ; up ^E, down ^X; with the mask they would be lost
+        bmi.s   .mk
+        move.w  d0,d1
+        lsr.w   #8,d1
+        moveq   #$13,d2
+        cmp.b   #$4B,d1
+        beq.s   .ar
+        moveq   #4,d2
+        cmp.b   #$4D,d1
+        beq.s   .ar
+        moveq   #5,d2
+        cmp.b   #$48,d1
+        beq.s   .ar
+        moveq   #$18,d2
+        cmp.b   #$50,d1
+        bne.s   .mk
+.ar     move.w  d2,d0
+.mk     and.w   d5,d0
         move.w  d0,(a4)+
         addq.w  #1,d6
         bra     .l

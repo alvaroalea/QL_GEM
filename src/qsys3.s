@@ -34,12 +34,22 @@ q_chan          rs.l    1
 q_plink         rs.l    2
 q_dummy         rs.l    2
 q_qvars         rs.l    1
+q_icx           rs.b    1               ; mICE: phase X, phase Y, direction X, direction Y, last raw phase bits, moving
+                rs.b    5
+q_icq           rs.w    1               ;   quiet samples that end a burst
+q_icm           rs.w    1               ;   samples at most in a burst
+q_icmv          equ     q_icx+5
+                rs.b    2
+q_icpx          rs.l    1               ;   steps taken by q_idle's sampling, not delivered yet
+q_icpy          rs.l    1
 q_kdx           rs.l    1
 q_kdy           rs.l    1
 q_kt0           rs.l    1
 q_kmask         rs.l    1
 q_kbtn          rs.l    1
 q_kpend         rs.l    1
+q_khold         rs.b    1               ; F3: the keyboard mouse holds the button
+                rs.b    1
 q_mouse         rs.b    1
 q_pk            rs.b    1
 q_pbtn          rs.b    1
@@ -62,7 +72,7 @@ q_lastkey       rs.w    1
 q_kbuf          rs.w    16
 q_kbuf2         rs.b    516
 q_pname         rs.b    64
-qos_drv         rs.b    16              ; (phase 3 has no QOS: no drive A, flp1)
+qos_drv         rs.b    256             ; (phase 3 has no QOS: no drive P, flp1)
 t_contrl        rs.w    16
 t_intin         rs.w    128
 t_ptsin         rs.w    64

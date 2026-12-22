@@ -27,7 +27,7 @@ q_ktab_hdr:
         incbin  "GEM_KEY_EN"            ; built-in key table (en): GKY1 + 256 words
         even
 q_ktab  equ     q_ktab_hdr+4
-name_gem:       dc.b    'A',0           ; (drive letter of ASSIGN.SYS / WALLPAPR.DAT)
+name_gem:       dc.b    'P',0           ; (drive letter of ASSIGN.SYS / WALLPAPR.DAT: the system drive)
         even
 code_end:
 
@@ -40,12 +40,22 @@ q_chan          rs.l    1
 q_plink         rs.l    2
 q_dummy         rs.l    2
 q_qvars         rs.l    1
+q_icx           rs.b    1               ; mICE: phase X, phase Y, direction X, direction Y, last raw phase bits, moving
+                rs.b    5
+q_icq           rs.w    1               ;   quiet samples that end a burst
+q_icm           rs.w    1               ;   samples at most in a burst
+q_icmv          equ     q_icx+5
+                rs.b    2
+q_icpx          rs.l    1               ;   steps taken by q_idle's sampling, not delivered yet
+q_icpy          rs.l    1
 q_kdx           rs.l    1
 q_kdy           rs.l    1
 q_kt0           rs.l    1
 q_kmask         rs.l    1
 q_kbtn          rs.l    1
 q_kpend         rs.l    1
+q_khold         rs.b    1               ; F3: the keyboard mouse holds the button
+                rs.b    1
 q_mouse         rs.b    1
 q_pk            rs.b    1
 q_pbtn          rs.b    1

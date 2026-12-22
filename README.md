@@ -24,28 +24,36 @@ Con el disco en `FLP1_`, el `boot` ejecuta `EXEC_W flp1_qgem5`, aparece el
 Desktop y, al salir, vuelve SuperBASIC. Con el `.win` (en `WIN1_`) se arranca
 con `LRUN win1_boot`.
 
-**La ruta de arranque** (dónde están `qgem5`, `GEM_PRG`, los `.RSC`, las fuentes,
-`GEM_MOUSE`, `GEM_KEY`...) es la unidad **A:** y se define en un solo sitio: el
-`boot` (`D$="A=WIN2_GEM,..."` y `EXEC_W win2_gem_qgem5`). `tools/qdisk.py --boot
-win2_gem_ --win 8 --name gemql_gem` genera un disco para otra ruta (`flp1_`,
-`win1_`, `win2_gem_`...; hasta 15 caracteres tras `D$="A=`, p. ej. un
-subdirectorio): reescribe el `boot`, los iconos de unidad del Desktop y los
-nombres dentro de la imagen. Una aplicación que falla (división por cero, error de
-dirección, instrucción ilegal) la atrapa `MT.TRAPV`: se da de baja en el AES y
-se vuelve al Desktop. Requisitos para construir: python3,
-vasm (`vasmm68k_mot`) y una ROM del QL (`QLROM`, por defecto Minerva 1.98; solo
-se extrae su fuente de caracteres) y, para los programas en C, `qcc` (xtc68).
+**Unidad de sistema P:** GEM (`qgem5`, `GEM_PRG`, los `.RSC`, las fuentes, `GEM_DRV`,
+`GEM_MOUSE`, `GEM_KEY`...) se lee siempre de la unidad **P:**, que apunta a donde se
+arrancó. Es lo único que dice la variable de SuperBASIC del `boot`: `D$="WIN2_GEM"` +
+`EXEC_W win2_gem_qgem5` (`FLP1`, `WIN1`, `WIN2_GEM`...: un prefijo QDOS de hasta 15
+caracteres). El resto de unidades salen del fichero de texto **`P:\GEM_DRV`**
+(`A=FLP1 B=FLP2 C=WIN1 M=RAM1 E=WIN2_JUEGOS ...`, letras A-O; no hay autodetección:
+solo existen las que se escriben; sin fichero valen A=FLP1, B=FLP2, C=WIN1, M=RAM1).
+El Desktop pinta cada unidad con la línea `#M` de `DESKTOP_INF` (hasta 4x4 iconos,
+comprobado con 15); P: no lleva icono. Así el mismo `DESKTOP_INF` sirve arrancando de
+disquete o de disco duro. `tools/qdisk.py --boot win2_gem_ --win 8 --name X
+[--drives A=FLP1,B=FLP2,C=WIN1,...]` genera el disco para otra ruta (`boot`,
+`GEM_DRV`, `DESKTOP_INF` y nombres dentro de la imagen). Una aplicación que falla
+(división por cero, error de dirección, instrucción ilegal) la atrapa `MT.TRAPV`: se da de
+baja en el AES y se vuelve al Desktop.
 
 - **Memoria:** 640K mínimo, comprobado con 640K, 768K y 4M.
 - **Unidades:** dentro de GEM las rutas son `A:\DIR\NOMBRE.EXT`; QOS las traduce
-  a QDOS (`FLP1_DIR_NOMBRE_EXT`). Por defecto A=FLP1, B=FLP2, C=RAM1, D=WIN1;
-  la variable de SuperBASIC `D$` las cambia (`D$="A=FLP1,G=RAM1"`); cada unidad es un
-  prefijo QDOS de hasta 15 caracteres (`WIN2_GEM` = subdirectorio `gem` de `WIN2_`). Nombres de
-  hasta 36 caracteres; la extensión es lo que sigue al último `_`.
-- **Ratón:** no se puede detectar. El fichero **`GEM_MOUSE`** de la unidad A: (`flp1_GEM_MOUSE`, `win1_GEM_MOUSE`...) dice cuál:
-  `QIMSI`, `QIMI` o `KEYS`. Sin fichero (o con `KEYS`) se usa el teclado:
-  Ctrl+cursores mueven el puntero (8 píxeles, con Mayúsculas 2), Ctrl+Return
-  hace clic y Ctrl+D doble clic.
+  a QDOS (`FLP1_DIR_NOMBRE_EXT`). Cada letra es un prefijo QDOS de hasta 15 caracteres
+  (`WIN2_GEM` = subdirectorio `gem` de `WIN2_`). Nombres de hasta 36 caracteres; la
+  extensión es lo que sigue al último `_`.
+- **Ratón:** no se puede detectar. El fichero **`P:\GEM_MOUSE`** dice cuál:
+  `QIMSI`, `QIMI`, `THOR`, `ICE` o `KEYS`. Sin fichero (o con `KEYS`) se usa el teclado, y las imágenes
+  traen `QIMSI`. Con el teclado: Ctrl+cursores mueven el puntero (8 píxeles, con
+  Mayúsculas 2), **F1** clic, **F2** doble clic, **F3** mantiene el botón (otra vez F3 lo
+  suelta: arrastrar). El
+  programa BASIC **`config`** (`LRUN flp1_config`, o `win1_config`) muestra el menú
+  (1 QIMSI, 2 QIMI, 3 KEYS, 4 THOR, 5 ICE, X salir sin cambios) y reescribe `GEM_MOUSE`.
+  `THOR` es el ratón del CST Thor (PIA en `$FE040`, interrupción externa; RAMTOP < 1016 K). `ICE` es el
+  mICE de Eidersoft (bus en `$FFFE`, sin interrupciones: se muestrea en ráfagas y el reposo de
+  GEM no duerme; con la ROM del mICE hay que salir antes del escritorio ICE con QUIT).
 - **Teclado:** la tabla `GEM_KEY` (`GEM_KEY_EN`/`GEM_KEY_ES`) se puede editar.
 - **Programas:** el Desktop lanza `.APP`/`.PRG` de GEMDOS (formato `$601A`) con
   `Pexec`; `HELLO`, `DOODLE`, `RCS`, `FONDO`, `NOTEPAD`, `MINES`, `KLONDIKE`,

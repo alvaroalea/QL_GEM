@@ -257,7 +257,7 @@ q5_main:
         move.l  #FONT_POOL,font_pool_len
 .nopool bsr     font_init
         ; ---- GEM.PRG
-        clr.l   -(sp)                   ; Pexec(0, "A:\GEM.PRG", "", 0)
+        clr.l   -(sp)                   ; Pexec(0, "P:\GEM.PRG", "", 0)
         pea     q5_tail(pc)
         pea     q5_gem(pc)
         clr.w   -(sp)
@@ -273,6 +273,6 @@ q5_main:
 .out:   movem.l (sp)+,d1-d7/a0-a6
         rts
 
-q5_gem: dc.b    "A:\GEM.PRG",0
+q5_gem: dc.b    "P:\GEM.PRG",0
 q5_tail: dc.b   0,0
         even

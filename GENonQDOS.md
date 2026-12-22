@@ -779,17 +779,23 @@ opciones. Otros ratones (Thor, mICE, Q68: `src/drivers` de QMac; QIMSI y QIMI ya
 real.
 
 *Resultado de la fase 9 (2026-12-21)* — `test/phase9.py [js|min] [crash1|crash2|crash3|win|winsub]`:
-- **Ruta de arranque configurable** (petición del usuario: no debe ser `flp1_` fijo). La unidad A: es
-  el prefijo de arranque y se define en un solo sitio, el `boot`: `D$="A=WIN2_GEM,B=FLP1,..."` +
-  `EXEC_W win2_gem_qgem5`. `qos_drv` pasó de 4 a 16 bytes por letra (prefijo QDOS terminado en NUL, hasta 15
-  caracteres: `FLP1`, `WIN1`, `WIN2_GEM`; un `_` final se ignora); `xlate`, `Dsetdrv/Dgetdrv`, `Dsetpath` (`qos_pfl`:
-  la ruta actual es relativa al prefijo), `Dgetpath` y `Dfree` lo usan. `Fsfirst`/`Frename` no cambian: trabajan con el
-  nombre completo y el nombre de la unidad sigue siendo `UUUU_`. La plataforma lee `GEM_MOUSE` y `GEM_KEY` de ese
-  prefijo (`q_cfgname` en `qplat.s`). El título de las ventanas sigue mostrando solo los 4 primeros caracteres.
+- **Unidad de sistema P: y `GEM_DRV`** (petición del usuario: el arranque no debe ser `flp1_` fijo, ni GEM
+  tener que estar en A:). P: (índice 15, la última de las 16 letras) es el prefijo de arranque y es lo único que dice
+  el `boot`: `D$="WIN2_GEM"` + `EXEC_W win2_gem_qgem5`; GEM.PRG se ejecuta como `P:\GEM.PRG`, la unidad actual al
+  empezar es P: (así `GEM.RSC`, `ASSIGN.SYS`, `WALLPAPR.DAT`, `DESKTOP.INF` se encuentran por nombre relativo; `name_gem` = 'P')
+  y `GEM_MOUSE`/`GEM_KEY` se leen de `P:` (`q_cfgname`). El resto de unidades las da el fichero de texto `P:\GEM_DRV`
+  (`A=FLP1 B=FLP2 ...`, letras A-O, separadores coma/blanco/fin de línea; `qos_readdrv`); sin fichero: A=FLP1,
+  B=FLP2, C=WIN1, M=RAM1. **Sin autodetección** (decisión del usuario). `qos_drv` es de 16 bytes por letra (prefijo QDOS
+  terminado en NUL, hasta 15 caracteres: `FLP1`, `WIN2_GEM`; un `_` final se ignora); `xlate`, `Dsetdrv/Dgetdrv`,
+  `Dsetpath` (`qos_pfl`: la ruta actual es relativa al prefijo), `Dgetpath` y `Dfree` lo usan. `Fsfirst`/`Frename` no
+  cambian: trabajan con el nombre completo. El título de las ventanas muestra los 4 primeros caracteres del prefijo.
+  **Iconos:** las unidades salen de las líneas `#M x y tipo FF letra etiqueta` de `DESKTOP_INF` (x, y en celdas de
+  icono; `NUM_ANODES` = 64 compartidos con las aplicaciones): con 15 unidades el Desktop las pinta en 4x4 sin problema.
+  P: no tiene `#M`, así que el mismo `DESKTOP_INF` vale para disquete y disco duro. Muchas particiones o varias unidades
+  de una Trump caben (A-O = 15); `qdisk.py --drives` escribe `GEM_DRV` y las `#M`. Una unidad que no exista da error al abrirla.
 - **Imágenes** (`tools/qdisk.py [--boot PREFIJO] [--win MB] [--name N]`, `make ql`): `build/q/gemql.img`
-  (disquete QDOS 720K, `flp1_`), `build/q/gemql_win.win` (disco duro QLWA de 8 MB, `win1_`, creado con `qxltool`; la
-  fecha de datos de `qgem5` sale de su cola `XTcc`). `--boot win2_gem_` mete los ficheros en el directorio `gem` de la imagen,
-  reescribe el `boot` y los iconos/rótulos de unidad de `DESKTOP_INF` (sin A=FLP1 en un disco duro). El `.win` se prueba en sQLux
+  (disquete QDOS 720K, `flp1_`), `build/q/gemql_win.win` (disco duro QLWA de 8 MB, P: = `win1_`, creado con `qxltool`; la
+  fecha de datos de `qgem5` sale de su cola `XTcc`). `--boot win2_gem_` mete los ficheros en el directorio `gem` de la imagen y reescribe el `boot`. El `.win` se prueba en sQLux
   con `DEVICE = win1,imagen.win,qdos-fs` (¡sin el `qdos-fs` es un directorio!) y un `boot` de disquete con `LRUN win1_boot`
   (la ROM de JS no arranca sola desde `win1`). Arranque comprobado: `win1_` y `win2_gem_`, JS y Minerva.
 - **Excepciones con `MT.TRAPV`** (`qglue.s`): la tabla de las ranuras 0-6 ya existía (fase 5: aparcaba el trabajo);
@@ -804,6 +810,43 @@ real.
   emergencia tampoco (`Q5_ALERT`, desactivado): por eso la recuperación es silenciosa y devuelve 0; (3) `or.b #$20` para pasar
   a minúsculas rompe el `_` (`$5F` -> `$7F`).
 - **Comprobado a mano** (límite de la fase 7 resuelto): doble clic en NOTEPAD desde el Desktop, *File > Quit* y se vuelve al Desktop.
+- **Ratón:** sin `GEM_MOUSE` (o con `KEYS`) es el teclado; las imágenes traen `QIMSI` dentro (cambio pedido por el usuario).
+  Ratón por teclado: Ctrl+cursores mueven, **F1** clic, **F2** doble clic, **F3** mantiene/suelta el botón (arrastrar), sin Ctrl;
+  **Ctrl+Return y Ctrl+D se eliminaron** (Return con Ctrl no llega en algunos emuladores). F1-F5 solo estaban en la tabla de teclas
+  como F1-F5 de Atari y ni el Desktop ni las aplicaciones las usan. Programa BASIC `config` (lo genera `qdisk.py`
+  con la unidad de arranque escrita dentro, porque LRUN borra `D$`): menú 1 QIMSI, 2 QIMI, 3 KEYS, X; borra y reescribe
+  `GEM_MOUSE` (`WHEN ERRor` para el `DELETE`); probado en JS y Minerva (2, 3 y X).
+  **Sin comprobar:** F1-F3 de punta a punta: en una prueba con KEYS, F2 (y Ctrl+D, antes de quitarlo) solo seleccionaron el icono (no abrieron la ventana); `test/phase8.py nomouse` ahora usa F2.
+- **Fallo corregido (pantalla negra):** *Desk > Desktop info…* y clic fuera del diálogo dejaba la pantalla negra. El AES pita
+  con `Cconout(7)` (`_chrout` en `fm_do`) y QOS lo trataba como texto: abría la ventana de consola `CON_512x256a0x0` a pantalla
+  completa y la borraba (el AES seguía vivo debajo). Ahora `Cconout(7)` no hace nada (no hay sonido; un pitido real por el IPC
+  queda como mejora). Hallado con una marca temporal en `scr_clear` (quién llamaba al borrado). Comprobado en JS y Minerva.
+- **Cuadro «Desktop info»:** `tools/mkdeskrsc.py` parte de `gemport/gem/DESKTOP.RSC` (árbol 4, `ADDINFO`) y lo regenera al
+  montar las imágenes (`qdisk.py`): título «GEM Desktop 1.1.0 for Sinclair QL, December 21,2026», línea «A.Alea & claude-code» bajo
+  Jim Bourne (el objeto 9, que estaba vacío), caja ensanchada de 48 a 56 columnas y OK a la derecha. El original no se toca.
+- **RCS y teclado (informe del usuario):** (1) el selector de ficheros del RCS mostraba `A:\\\*.RSC`: el RCS (versión DOS) escribe
+  `Dgetpath` tras `A:\` y espera «DIR» sin la barra inicial (el AES la quita en `dos_gdir`); `qpatch.py` hace lo mismo en `_dos_gdi`.
+  (El «C: vacío» del informe era un disco no insertado en A:, no un fallo.) (2) Borrar no funcionaba: `key_poll` quitaba los
+  bits de modificador del cursor antes de buscar en la tabla, así que Ctrl+izq ($C2, borrar) y Ctrl+der ($CA, suprimir) nunca
+  llegaban; ahora se respetan (salvo con el ratón por teclado, donde Ctrl+cursor mueve el puntero). (3) Los cursores no movían el
+  punto de inserción: el AES lee las teclas con `v_string` en modo de 8 bits y espera ^S ^D ^E ^X para izq/der/arriba/abajo; el VDI
+  devolvía `scan<<8` y la máscara los perdía; `v_string` los traduce. (4) Doble clic en un `*_RSC` abría el RCS vacío (su `main` no
+  lee la cola de órdenes; por eso *Options-Info* mostraba ceros): `qpatch.py` añade `_q_cmdopen`, que abre el nombre de la cola como
+  hace File > Open (pregunta por el `.DEF` que falta, igual que el menú). Comprobado en JS. **No reproducido:** el cuelgue de
+  NOTEPAD (arranca bien desde disquete con QIMI y desde `.win` con QIMSI, y el ratón responde); falta saber ROM y pasos.
+- **NOTEPAD: cuelgue, teclas, selector (informe del usuario, dependía de ROM y memoria):** dos fallos del AES con nombres QDOS.
+  (1) `p_nameit` copiaba el nombre del programa con `strscn(..., '.')` sin límite: `NOTEPAD_APP` (sin «.», hasta 36 caracteres)
+  desbordaba los 8 bytes de `p_name` sobre `p_cda` y los campos siguientes del PD, y el proceso dejaba de recibir eventos (ni teclas
+  ni ratón; el selector de ficheros no respondía). Según la ROM y la RAM, el puntero `p_cda` corrupto (`'APPf'` = $41505066) caía en
+  memoria inexistente o no, de ahí los distintos síntomas (bucle de abrir/cerrar, cuelgue con rayas, o solo teclas muertas).
+  `qpatch.py` copia 8 caracteres como máximo y se para en «.», «_» o el final. Localizado con el perfilador del emulador (el AES
+  giraba en `chkkbd`/`gsx_ncode`: nadie despertaba) y volcando el PD en memoria. (2) El `wildcmp` parcheado («.» del patrón = «_» de los
+  nombres) solo estaba en el Desktop: el selector de ficheros del AES usaba el de DRI y `*.TXT`/`*.RSC` no casaban nunca (lista vacía
+  con ficheros presentes). Ahora está en los dos. Comprobado en JS (640K, QIMI y QIMSI, imagen de disquete) y Minerva (640K y 896K):
+  NOTEPAD abre, el selector lista `abc_TXT` y `note_TXT`, se abre un fichero y se puede escribir.
+- **PENDIENTE (a petición del usuario, otro día):** repetir la batería completa de pruebas tras el cambio a P:/`GEM_DRV`
+  (`make test`: fases 2-9 en JS y Minerva; `test/phase6.py` ya busca `P:\\GEM.PRG`; fase 4/`q4test` usan A:). Solo se comprobó a mano:
+  arranque desde disquete (`D$` ausente y `D$="FLP1"`), desde `win1_` y con 15 unidades en `GEM_DRV` (captura).
 - **No hecho:** cursor en el sondeo de 50 Hz (el cursor se mueve en la entrada de cada llamada del VDI/AES, el AES gira todo
   el tiempo y va bien); arranque con `EXEC` y opciones (la ROM no entrega el texto: se queda `D$`); ratones Thor, mICE y Q68; hardware
   real (no hay QL a mano); aviso al usuario cuando una aplicación falla (ver trampa 2); `Crawio/Cconout` siguen sin función.

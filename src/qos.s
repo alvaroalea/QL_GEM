@@ -28,6 +28,7 @@
 ; Registers across QDOS traps: only d4-d7/a4-a6 and memory are safe.
 ; =============================================================================
 
+QOS_SYS         equ     15              ; the system drive P:
 QOS_DRVSZ       equ     16              ; bytes of each entry of qos_drv: prefix, NUL ended
 QOS_HDR         equ     8               ; heap block header: size, used flag
 QOS_MINHEAP     equ     32*1024
@@ -36,7 +37,7 @@ QOS_MINHEAP     equ     32*1024
 ; In: a1 = start and d1 = length of the memory for the heap, a3 = command string. Out: d0 = 0 or a GEMDOS error.
 qos_init:
         movem.l d1-d7/a0-a6,-(sp)
-        ; ---- default drives
+        ; ---- default drives: A=FLP1 B=FLP2 C=WIN1 M=RAM1, P = the system drive (D$)
         lea     qos_drv,a0
         move.w  #QOS_DRVSZ*16/4-1,d0
 .z      clr.l   (a0)+
@@ -44,18 +45,12 @@ qos_init:
         lea     qos_drv,a0
         move.l  #'FLP1',(a0)
         move.l  #'FLP2',QOS_DRVSZ(a0)
-        move.l  #'RAM1',2*QOS_DRVSZ(a0)
-        move.l  #'WIN1',3*QOS_DRVSZ(a0)
+        move.l  #'WIN1',2*QOS_DRVSZ(a0)
+        move.l  #'RAM1',12*QOS_DRVSZ(a0)
+        move.l  #'FLP1',QOS_SYS*QOS_DRVSZ(a0)
         bsr     qos_loadcfg
-        clr.w   qos_curdrv
-        lea     qos_drv,a0
-.cd     tst.b   (a0)
-        bne.s   .cdok
-        addq.w  #1,qos_curdrv
-        add.w   #QOS_DRVSZ,a0
-        cmp.w   #16,qos_curdrv
-        blo.s   .cd
-        clr.w   qos_curdrv
+        bsr     qos_readdrv
+        move.w  #QOS_SYS,qos_curdrv     ; the programs find GEM.RSC, ASSIGN.SYS... in the current drive
 .cdok   lea     qos_hand,a0
         moveq   #QOS_NHAND-1,d0
 .h      clr.l   (a0)+
@@ -142,33 +137,91 @@ qos_exit:
 .x      movem.l (sp)+,d0-d7/a0-a6
         rts
 
-; The drive table from the command string (EXEC_W prog;D$): "A=FLP1,G=WIN2"
-; (separators: comma, blank, line end). a3 = QL string (word length + text), or
-; 0. Without letters in it the defaults stay.
+; The system drive P: (where GEM lives: GEM_PRG, the .RSC, fonts, GEM_DRV, GEM_MOUSE, GEM_KEY...)
+; is the prefix in the command string (the SuperBASIC D$ of qboot): "FLP1", "WIN1", "WIN2_GEM"
+; (a trailing "_" is ignored; up to 15 characters). a3 = QL string (word length + text) or 0 (FLP1).
 qos_loadcfg:
-        movem.l d1-d7/a0-a6,-(sp)
+        movem.l d1-d2/a0-a3,-(sp)
         move.l  a3,d0
-        beq     .x
+        beq.s   .x
+        moveq   #0,d2
+        move.w  (a3)+,d2
+        beq.s   .x
+        lea     qos_drv+QOS_SYS*QOS_DRVSZ,a1
+        moveq   #QOS_DRVSZ/4-1,d1
+.z      clr.l   (a1)+
+        dbra    d1,.z
+        lea     qos_drv+QOS_SYS*QOS_DRVSZ,a1
+        moveq   #QOS_DRVSZ-2,d1
+.c      subq.w  #1,d2
+        bmi.s   .e
+        move.b  (a3)+,d0
+        cmp.b   #' ',d0
+        bls.s   .e
+        cmp.b   #',',d0
+        beq.s   .e
+        bsr     qos_upc
+        move.b  d0,(a1)+
+        dbra    d1,.c
+.e      lea     qos_drv+QOS_SYS*QOS_DRVSZ,a0
+        tst.b   (a0)
+        bne.s   .s
+        move.l  #'FLP1',(a0)            ; (empty: the default)
+        bra.s   .x
+.s      cmp.b   #'_',-1(a1)
+        bne.s   .x
+        clr.b   -1(a1)
+.x      movem.l (sp)+,d1-d2/a0-a3
+        rts
+
+; The other drives: the text file P:\GEM_DRV, "A=FLP1 B=FLP2 C=WIN1 M=RAM1 E=WIN2_GAMES ..." (separators:
+; comma, blank, line end; a letter A-O and a QDOS prefix of up to 15 characters). If there is no file (or it
+; is empty) the defaults stay: A=FLP1 B=FLP2 C=WIN1 M=RAM1. There is no detection: only those drives exist.
+qos_readdrv:
+        movem.l d1-d7/a0-a6,-(sp)
+        lea     qos_tmp+2,a1
+        lea     qos_drv+QOS_SYS*QOS_DRVSZ,a0
+.p      move.b  (a0)+,d0
+        beq.s   .pe
+        move.b  d0,(a1)+
+        bra.s   .p
+.pe     lea     qos_drvname(pc),a0
+.n      move.b  (a0)+,(a1)+
+        bne.s   .n
+        subq.l  #1,a1
+        lea     qos_tmp,a0
+        move.l  a1,d0
+        sub.l   a0,d0
+        subq.l  #2,d0
+        move.w  d0,(a0)
+        moveq   #IO_OPEN,d0
+        moveq   #-1,d1
+        moveq   #1,d3                   ; old file, shared
+        trap    #2
+        tst.l   d0
+        bne     .x
+        move.l  a0,a4
+        moveq   #IO_FSTRG,d0
+        moveq   #0,d1
+        move.w  #511,d2
+        moveq   #-1,d3
+        lea     qos_cfg,a1
+        trap    #3                      ; (ERR.EF at the end: the bytes read stay)
         moveq   #0,d5
-        move.w  (a3)+,d5
-        cmp.w   #511,d5
-        bls.s   .ln
-        move.w  #511,d5
-.ln     tst.w   d5
-        beq     .x
+        move.w  d1,d5
+        move.l  a4,a0
+        moveq   #IO_CLOSE,d0
+        trap    #2
         lea     qos_cfg,a0
-        move.w  d5,d1
-        subq.w  #1,d1
-.cp     move.b  (a3)+,(a0)+
-        dbra    d1,.cp
-        clr.b   (a0)
-        lea     qos_cfg,a0
-        lea     qos_drv,a1              ; a string with drives replaces the defaults
-        move.w  #QOS_DRVSZ*16/4-1,d0
+        clr.b   0(a0,d5.w)
+        tst.w   d5
+        beq.s   .x
+        lea     qos_drv,a1              ; the file replaces the defaults (not P:)
+        move.w  #QOS_SYS*QOS_DRVSZ/4-1,d0
 .c      clr.l   (a1)+
         dbra    d0,.c
 .l      move.b  (a0)+,d0
-        beq     .x
+        beq.s   .x
         cmp.b   #' ',d0
         bls.s   .l
         cmp.b   #',',d0
@@ -176,7 +229,7 @@ qos_loadcfg:
         bsr     qos_upc
         sub.b   #'A',d0
         bcs.s   .skip
-        cmp.b   #16,d0
+        cmp.b   #QOS_SYS,d0             ; (P: is the system drive, set by D$)
         bhs.s   .skip
         cmp.b   #'=',(a0)
         bne.s   .skip
@@ -185,7 +238,7 @@ qos_loadcfg:
         lea     qos_drv,a1
         add.w   d0,a1
         addq.l  #1,a0
-        moveq   #QOS_DRVSZ-2,d1         ; a prefix such as WIN2_GEM (up to 15 characters)
+        moveq   #QOS_DRVSZ-2,d1
 .u      move.b  (a0)+,d0
         cmp.b   #' ',d0
         bls.s   .short
@@ -208,6 +261,9 @@ qos_loadcfg:
         bra.s   .l
 .x      movem.l (sp)+,d1-d7/a0-a6
         rts
+qos_drvname:
+        dc.b    "_GEM_DRV",0
+        even
 
 qos_upc:
         cmp.b   #'a',d0
@@ -1006,9 +1062,14 @@ qos_putc:
         bne.s   .t
         rts
 
-; Cconout(char.w)
+; Cconout(char.w). BEL (7) is the AES's "beep" (a click outside a dialog): not text, it must not open the
+; console window (that covered the whole screen). There is no sound: it does nothing.
 qf_cconout:
-        bsr     qos_con
+        cmp.b   #7,1(a6)
+        bne.s   .t
+        moveq   #0,d0
+        rts
+.t      bsr     qos_con
         tst.l   d0
         bne.s   .x
         move.b  1(a6),d1

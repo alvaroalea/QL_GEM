@@ -236,7 +236,7 @@ build_report:
         bsr     cat
         move.b  q_mouse,d0
         lea     s_mn(pc),a1             ; names, 6 bytes each
-        and.w   #3,d0
+        and.w   #7,d0
         mulu    #6,d0
         add.w   d0,a1
         bsr     cat
@@ -438,7 +438,7 @@ s_menu: dc.b    "Desk   File   View   Options",0
 s_title:
         dc.b    "GEM on QDOS - platform test (ESC: quit)",0
 s_mouse:        dc.b    "MOUSE=",0
-s_mn:   dc.b    "NONE",0,0,"QIMSI",0,"QIMI",0,0,"KEYS",0,0
+s_mn:   dc.b    "NONE",0,0,"QIMSI",0,"QIMI",0,0,"KEYS",0,0,"THOR",0,0,"ICE",0,0,0
 s_x:    dc.b    " X=",0
 s_y:    dc.b    " Y=",0
 s_b:    dc.b    " BTN=",0
