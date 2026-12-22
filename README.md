@@ -259,6 +259,12 @@ otra repinta esas dos, no las intermedias) y cada primitiva de dibujo fuera del
   fuentes). Las fuentes `.FNT` se han probado solo con las de `tools/mkfnt.py`.
 - Un programa que se cuelga o ejecuta algo ilegal no vuelve al Desktop (fase 9
   de `GENonQDOS.md`).
+- **Mejora futura: sacar los parches de `tools/qpatch.py`.** Hoy el AES y el
+  Desktop del QL salen de `gemsrc/dri/*.s` (idéntico al binario de Atari, para
+  `make dri-check`) más reemplazos de texto en `qpatch.py`. Lo deseable es
+  trabajar directamente con fuentes `.s` propias del port (con los cambios ya
+  dentro, incluidas las correcciones de fallos del binario original, como el
+  recorte de `fs_sset`) y dejar el binario de Atari solo como referencia.
 
 ## Licencias
 

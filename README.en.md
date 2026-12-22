@@ -252,6 +252,12 @@ dropped before calling the VDI.
   `.FNT` fonts have only been tried with the ones from `tools/mkfnt.py`.
 - A program that hangs or executes something illegal does not return to the
   Desktop (phase 9 of `GENonQDOS.md`).
+- **Future improvement: get the patches out of `tools/qpatch.py`.** Today the
+  QL AES and Desktop come from `gemsrc/dri/*.s` (identical to the Atari binary,
+  for `make dri-check`) plus text replacements in `qpatch.py`. The goal is to
+  work directly on the port's own `.s` sources (with the changes already in,
+  including fixes to bugs of the original binary, such as the `fs_sset`
+  clamp) and keep the Atari binary only as a reference.
 
 ## Licences
 

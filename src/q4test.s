@@ -832,6 +832,8 @@ t_drives:
         dc.l    0
         dc.b    "Ddelete(newdir)",0
         even
+        GD_W    $0E,#Q4DRV-'A'          ; the current drive at start is P: (the system drive): the
+                                        ; relative paths below are those of the drive of the test
         GD_L    $3B,#p_games
         bsr     t_eq
         dc.l    0

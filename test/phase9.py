@@ -55,7 +55,7 @@ def flp_host(crash=0):
     open(os.path.join(host, 'GEM_MOUSE'), 'w').write('QIMI\n')
     open(os.path.join(host, 'boot'), 'w', newline='\n').write('10 EXEC_W flp1_qgem5\n20 MODE 8: CLS\n')
     if crash:
-        shutil.copy(os.path.join(BQ, 'CRASH%d.APP' % crash), os.path.join(host, 'NOTEPAD_APP'))
+        shutil.copy(os.path.join(BQ, 'CRASH%d.APP' % crash), os.path.join(host, 'DOODLE_APP'))
     return d, host
 
 
@@ -66,7 +66,7 @@ def crash(rom, k):
         time.sleep(26)
         base = menubar(q)
         goto(q, 36, 32); click(q, 2); time.sleep(14)              # the window of FLP1
-        goto(q, 335, 100); click(q, 2); time.sleep(30)            # NOTEPAD_APP = CRASHk.APP: 1.5 s, then it fails
+        goto(q, 415, 58); click(q, 2); time.sleep(30)             # DOODLE_APP = CRASHk.APP (its icon, first row of the window): 1.5 s, then it fails
         after = menubar(q)
         q.shot(os.path.join(d, 'after.png'))
         before = zlib.crc32(q.mem(0x20000, 128 * 80))

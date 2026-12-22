@@ -322,6 +322,30 @@ L_2126:
         i = p.t.index('        move.w  sr,d0\n')      # (the cli/sti ones are gone by now)
         p.t = p.t[:i] + ('        beq.s   Lq_z%d\n        moveq   #0,d0\n        bra.s   Lq_n%d\nLq_z%d:\n'
                          '        moveq   #4,d0\nLq_n%d:\n' % ((_,) * 4)) + p.t[i + len('        move.w  sr,d0\n'):]
+    # --- fs_sset: the copy is cut to te_txtlen-1 characters, as in the GEM/3 source (OPTIMIZE.C).
+    # The Atari binary used LSTCPY with no limit: the long QDOS names of the drive P: (FREECELL_APP,
+    # IBMHSS10_FNT...) overran the text buffer of a row of the file selector and trashed the next
+    # rows (blank or garbled lines when the list is scrolled)
+    p.sub('''        move.l  (a0),(a5)
+        move.l  $e(a6),(a7)                 ; pstr
+        move.l  (a5),-(a7)
+        jsr     _LSTCPY.l
+        addq.l  #4,a7
+        movea.l $16(a6),a0                  ; ptxtlen''', '''        move.l  (a0),(a5)
+        movea.l d7,a1
+        move.w  $18(a1),d6                  ; te_txtlen
+        subq.w  #1,d6                       ; room for the NUL
+        movea.l (a5),a1                     ; the text of the object
+        movea.l $e(a6),a0                   ; pstr
+Lq_ss0: tst.w   d6
+        ble.s   Lq_ss1
+        move.b  (a0)+,(a1)+
+        beq.s   Lq_ss2
+        subq.w  #1,d6
+        bra.s   Lq_ss0
+Lq_ss1: clr.b   (a1)
+Lq_ss2:
+        movea.l $16(a6),a0                  ; ptxtlen''')
     # the variables live in the text (a writable copy in RAM)
     p.sub('''_gemdos:
         move.l  (a7)+,B_0000.l''', QTAB + '''_gemdos:
